@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+coverage/
+.env
+.env.*
+.aws/
+.aws-sam/
+*.pem
+*.key
+*.log
+recordings/
+private/

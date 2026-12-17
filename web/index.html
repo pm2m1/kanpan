@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kanpan · Motion lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f5;color:#142f3f;font:16px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:32px 20px}
+header,.line,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{font-size:22px;font-weight:750;padding-bottom:20px;border-bottom:1px solid #cfdddd}
+small{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:650}
+h1{font-size:clamp(32px,6vw,50px);letter-spacing:-.05em;margin:24px 0 0}
+p{max-width:70ch;margin:8px 0 20px}
+button{border:1px solid #b2c8cc;border-radius:10px;background:white;color:inherit;font:inherit;padding:12px 18px;cursor:pointer}
+button[aria-pressed=true]{background:#006858;border-color:#006858;color:white}
+button:hover{outline:2px solid #77a8a4}
+section{border-radius:20px;background:#0c2839;color:white;padding:clamp(16px,4vw,32px);margin:22px 0}
+#source{color:#6dedc4}#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:22px}
+strong{display:block;font-size:clamp(22px,4vw,36px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+section small,section p{color:#bbd2db}section p{font-size:14px;margin:10px 0 0}
+canvas{display:block;width:100%;height:230px;margin-top:18px}
+aside{padding:16px 18px;background:#e0ebe9;border-left:4px solid #007a67}
+@media(max-width:500px){button{flex:1;padding:10px 8px;font-size:14px}#capture{flex-basis:100%}small{letter-spacing:.5px;font-size:10px}}
+</style>
+<main>
+<header><span>Kanpan <span lang="hi">कंपन</span></span><small>Winter Hacks &nbsp; / &nbsp; Motion lab</small></header>
+<h1>What moved the phone?</h1>
+<p>Explore the same motion with two different calculations. Try the magnitude example to see how a 3 Hz input can appear at 6 Hz.</p>
+<nav aria-label="Signal source">
+<button data-case="3">3 Hz</button><button data-case="abs">3 Hz · magnitude</button>
+<button data-case="8">8 Hz</button><button id="capture">Record 4 seconds</button>
+</nav>
+<section>
+<div class="line"><small id="source">Synthetic input</small><small>Relative power</small></div>
+<div id="metrics">
+<div><small>Peak · Hz</small><strong id="peak">—</strong></div>
+<div><small>4–12 Hz share</small><strong id="share">—</strong></div>
+<div><small>Samples / s</small><strong id="rate">—</strong></div>
+</div>
+<canvas aria-label="Relative spectral power from 0.5 to 20 Hz. The shaded region spans 4 to 12 Hz."></canvas>
+<p id="status" role="status"></p>
+</section>
+<aside><b>Experimental motion only.</b> A peak cannot identify its cause or tell you whether a person is safe. Test indoors while stationary. Never induce cold stress or interact with this while driving.</aside>
+<p>Phone recordings require a supported browser on HTTPS or localhost. Samples stay in this tab and are discarded after analysis.</p>
+</main>
+<script src="motion.js"></script>
+<script src="app.js"></script>
+</html>
