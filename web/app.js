@@ -8,8 +8,11 @@
     home: { title: 'Kanpan · कंपन: a cold-morning check-in prototype', theme: '#121633' },
     rider: { title: 'Rider check-in · Kanpan demo', theme: '#121633' },
     contact: { title: 'Meera’s view · Kanpan demo', theme: '#f7f0e4' },
-    lab: { title: 'Motion lab · Kanpan', theme: '#121633' }
+    lab: { title: 'Motion lab · Kanpan', theme: '#121633' },
+    live: { title: 'Live shift · Kanpan', theme: '#121633' },
+    watch: { title: 'Shared check-ins · Kanpan', theme: '#f7f0e4' }
   };
+  const APP = ['rider', 'contact', 'live', 'watch'];
   let current = null;
 
   function parse() {
@@ -30,9 +33,19 @@
   function go() {
     const { route, anchor } = parse();
     if (current === 'lab' && route !== 'lab') window.kanpanLab.leave();
+    if (current === 'live' && route !== 'live') window.kanpanLiveUI.leaveLive();
+    if (current === 'watch') window.kanpanLiveUI.leaveWatch();
     document.body.dataset.route = route;
     document.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== route; });
-    $('[data-app]').hidden = !(route === 'rider' || route === 'contact');
+    $('[data-app]').hidden = !APP.includes(route);
+    const live = route === 'live' || route === 'watch';
+    $('[data-dpanel]').toggleAttribute('data-off', live);
+    document.querySelectorAll('[data-flag="demo"]').forEach(f => { f.hidden = live; });
+    document.querySelectorAll('[data-flag="live"]').forEach(f => { f.hidden = !live; });
+    const cfg = window.KANPAN_CONFIG || {};
+    const ft = $('[data-flag-text]');
+    if (ft) ft.textContent = cfg.backend === 'local' ? 'Live · local test server (in memory)' : 'Live · deadlines kept by Kanpan on AWS';
+    window.kanpanCheckinUI.render();
     document.querySelectorAll('.site-nav a, .switch a').forEach(a => {
       if (a.getAttribute('href') === '#/' + route) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -40,6 +53,8 @@
     document.title = ROUTES[route].title;
     $('meta[name="theme-color"]').setAttribute('content', ROUTES[route].theme);
     if (route === 'lab') window.kanpanLab.enter();
+    if (route === 'live') window.kanpanLiveUI.enterLive();
+    if (route === 'watch') window.kanpanLiveUI.enterWatch(location.hash);
 
     if (anchor) {
       const target = document.getElementById(anchor);
@@ -64,6 +79,7 @@
 
   window.kanpanSite.init();
   window.kanpanCheckinUI.init();
+  window.kanpanLiveUI.init();
   window.addEventListener('hashchange', go);
   go();
 })();

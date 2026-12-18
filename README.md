@@ -1,89 +1,81 @@
 # Kanpan · कंपन
 
-A Winter Hacks 2026 prototype for people working outdoors on cold mornings in India. It has two parts:
+**A check-in for winter night shifts that keeps its deadline off your phone.**
 
-* **Check-in demo.** A rider confirms a planned check-in and sees whether it was actually *received*. Their trusted contact sees what reached Kanpan, what is overdue, and what is simply unknown. **Demo only: no messages are sent, and the people are fictional.**
-* **Motion lab.** A signal-processing demonstration of why motion alone can mislead: the same 3 Hz input reads as 6 Hz if you analyse its magnitude.
+A parked delivery rider or security guard taps **Check in**. A local server or a deployed AWS stack holds the deadline. If nothing arrives in time, the server records it, even if the phone's battery has died in the cold, the signal has dropped or the browser was closed. The rider's chosen contact opens one link and sees *received*, *overdue* and *unknown*, kept apart. No location, phone numbers or accounts.
 
-The original research question still stands: can we tell when a motion reading is unreliable? The lab is kept independent of check-in state. Nothing in the check-in flow uses motion.
+WeMakeDevs × AWS Winter Hacks 2026.
+
+| | What it is | Status |
+|---|---|---|
+| **Live shift** `#/live`, `#/watch/…` | A real rider and contact on two devices. Deadlines are kept by the Kanpan service. | Works against the local server; AWS stack builds and lints. **You deploy it** (`docs/DEPLOY.md`) |
+| **Glove mode** | Experimental triple-knock preview. Motion never sends a receipt. | Tested on synthetic, held-out scenes. **Not yet measured on real phones** (`docs/SIGNAL.md`) |
+| **Demo** `#/rider`, `#/contact` | The same story with fictional people and a simulator, offline, from `file://` | Works |
+| **Motion lab** `#/lab` | Why 3 Hz reads as 6 Hz, and the knock detector's view | Works |
+
+**Not a safety device.** Kanpan sends no SMS, calls or push messages. It never claims anyone is safe, cold or shivering.
 
 ## Run it
 
-No install, no account, no network. Either open the file directly:
-
 ```sh
-open web/index.html          # macOS; or double-click web/index.html
+open web/index.html                 # demo + lab, no server, works offline
+node backend/local/server.mjs       # + live shifts, in memory: http://localhost:8787/#/live
+node --test                         # all tests (Node 20+, no packages)
+node tools/knock-eval.mjs           # knock detector evaluation table (~1 min)
 ```
 
-or serve the folder (needed only for phone motion recording, which requires HTTPS or localhost):
+AWS deployment, cost, cleanup and rollback: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
-```sh
-python3 -m http.server 8000 --directory web
-# then visit http://localhost:8000/
+## Three-minute demo (sound off)
+
+1. Phone: `#/live`, start a shift with **2 min**, and **Share…** the link to a laptop.
+2. Phone: **Check in**. Both screens show it, and the laptop says "Updated … from Kanpan".
+3. Phone: airplane mode on, **Check in** again: **Not received yet** (saved on this phone). Close the browser.
+4. The deadline passes. The laptop shows **Check-in overdue**, recorded by the server with no phone involved. Show the CloudWatch log line and the DynamoDB item.
+5. Phone: airplane mode off, reopen. **Exactly one** late check-in arrives, next to the overdue event.
+6. Phone: turn on **Glove preview** while parked. A detected pattern requires a separate button press to check in.
+7. Lab: the knock detector refusing to listen while "walking", and the 3 Hz → 6 Hz trap it avoids.
+
+## How it works
+
+```
+Rider phone ── outbox (localStorage, key fixed at tap) ── POST /checkins ──┐
+Contact ────────────────────────────────────────────── GET /sessions/{id} ─┤
+                            API Gateway HTTP API ─► Lambda ─► DynamoDB ◄─────┘
+                                                      │ one-time schedule per deadline
+                                   EventBridge Scheduler ─► Lambda: record overdue once
 ```
 
-Routes are hash-based, so back, refresh and deep links work from `file://` and any static host:
+The hard part is the race between a late check-in and the deadline worker. Both, plus read-repair, write conditionally on a version pair, so the history comes out identical in either order. See [docs/aws-adapter.md](docs/aws-adapter.md).
 
-| Route | Screen |
-|---|---|
-| `#/` | Public site |
-| `#/rider` | Rider app (one hand, thumb-reach button) |
-| `#/contact` | Trusted-contact view of the same session |
-| `#/lab` | Motion lab |
+## Tests
 
-## One-minute demo (works with sound off)
+`node --test` runs 59 tests:
 
-1. Open `web/index.html`. Drag **Demo time** on "A tap is not a receipt" to see both sides of one morning.
-2. Press **Try a check-in**, then **Start demo shift**. The demo clock reads 05:10; next check-in due 05:20.
-3. Open **Demo controls** and turn **Phone signal** off.
-4. Press **Check in**. The top of the screen says **Not received yet**. Extra taps don't create duplicates.
-5. Press **+15 min**. The clock passes the 05:20 deadline.
-6. Switch to **Contact**: **Check-in overdue**, with the phone's signal shown as *Unknown*.
-7. Turn **Phone signal** on. After a moment the contact sees **Late check-in received**, and the overdue event stays in the history.
-8. Go to **Motion lab**: the same 3 Hz input shows a 3.00 Hz peak with per-axis power and 6.00 Hz with vector magnitude, both computed live.
+* demo model (13)
+* backend (24): idempotency, concurrent duplicates, both race orders plus 40 random interleavings, read-repair, auth, expiry, clock manipulation, validation, HTTP layer, DynamoDB transaction mapping, Scheduler expression, local server over real HTTP
+* live client model (9), including the full demo against the real service code
+* knock detector (7) and preview isolation (1)
+* motion lab (5)
 
-Other states to try: **Lose next reply** (the server gets it, the phone doesn't hear back: *Not confirmed*, then **Try again** without duplicating), refresh mid-send (*Not confirmed*, never assumed received), **Reset demo** and **End demo**.
-
-The demo stores only fictional fixtures in `localStorage` (`kanpan.demo.v1`). Open rider and contact in two tabs and they stay in sync.
-
-## Motion lab
-
-1. **3 Hz**: the original frequency.
-2. **3 Hz · magnitude**: analysing the vector magnitude of this single-axis signal creates a 6 Hz peak inside the shaded band.
-3. **8 Hz**: a known signal inside the band.
-4. **Record 4 seconds**: on a compatible phone over HTTPS, after an explicit tap and permission prompt. Uses gravity-excluded acceleration, keeps samples in memory only and discards them after analysis. Unsupported, insecure, denied, interrupted, slow and unusable readings each show their own message. No phone compatibility has been established yet.
-
-The lab linearly interpolates onto a 50 Hz grid, removes each axis mean, applies a Hann window and calculates a direct Fourier transform at 0.25 Hz intervals. It sums the three power spectra. The highlighted percentage is the 4–12 Hz share of displayed power from 0.5 through 20 Hz. This is a single-window spectrum, not a spectrogram. The rate and gap checks are exploratory. This display does not correct aliasing, sensor placement changes or vehicle vibration.
-
-**The demo cannot detect cold strain or determine safety.** Motion has many possible causes. Test indoors at a comfortable temperature, while stationary. Never induce shivering, test while driving or use this for emergency decisions.
-
-## Test
-
-```sh
-node --test
-```
-
-Node.js 20 or later; no packages. 17 tests: the 5 original motion tests plus 12 for the check-in model (`tests/checkin.test.js`). The check-in tests cover the adapter-only receipts, offline pending, rapid repeated taps, lost replies with idempotent retry, late receipts that keep the overdue event, reset without cross-session leakage, reload during a send, persisted fields, and the contact view never exposing phone-only state.
+`tools/e2e_live.py` runs the demo in two real browsers against the local server.
 
 ## Files
 
 ```
-web/index.html        all screens, hash-routed; shared SVG artwork (original)
-web/styles/*.css      tokens, base, site, app (rider/contact), lab
-web/motion.js         analysis (unchanged)
-web/checkin.js        pure check-in model: device side + server side
-web/demo-store.js     local demo adapter: persistence, simulated latency, tab sync
-web/checkin-ui.js     rider and contact screens
-web/site.js           landing interactions (receipt line, 3 Hz preview)
-web/lab.js            motion lab UI and recording lifecycle
-web/chart.js          SVG spectrum and trace charts
-web/app.js            router
-docs/DESIGN.md        design decisions, research, library evaluation
-docs/aws-adapter.md   proposed (not deployed) AWS deadline service
+web/               static site (no build, no dependencies)
+  index.html         all screens, hash-routed
+  checkin.js         demo model            demo-store.js / checkin-ui.js  demo screens
+  live-model.js      live outbox + views   live-ui.js                     live screens
+  knock.js           knock detector        knock-sim.js                   seeded sensor simulator
+  motion.js lab.js chart.js site.js app.js config.js styles/
+backend/           SAM template, Lambda code (core.mjs is AWS-free), local server
+tests/             node:test suites
+tools/             knock-eval.mjs, e2e_live.py
+scripts/smoke.sh   API smoke test (local or deployed)
+docs/              DEPLOY, aws-adapter, SIGNAL, DESIGN, REVIEW
 ```
 
-## Next steps
+## Privacy
 
-* Build the off-phone deadline service. `docs/aws-adapter.md` sketches API Gateway, Lambda, DynamoDB and Step Functions. **Nothing is deployed and no alerts are sent today.**
-* Test with riders: glove taps on real phones, outdoor glare, low-end Android browsers.
-* Motion research: compare a simple threshold with interference rejection on held-out mechanical controls and labelled synthetic mixtures. Record false triggers and abstentions. Keep physiological claims separate.
+Kanpan stores the two names you type, check-in times, the phone-reported tap time (if plausible), idempotency keys and SHA-256 hashes of the two access tokens. Access expires after 16 hours. DynamoDB items become eligible for asynchronous TTL deletion 24 hours later. Local development data lives in memory until shutdown. Motion is processed in the browser and never sent.

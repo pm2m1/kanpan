@@ -127,9 +127,71 @@
     chart.spectrum($('[data-lspec="mag"]'), mag, { label: 'Vector magnitude', warn: true });
   }
 
+  // ---------- glove mode ----------
+  const K = window.kanpanKnock;
+  const SIM = window.kanpanKnockSim;
+  const KSCENES = {
+    knocks3: { label: 'Synthetic · three knocks on a still phone', make: s => SIM.scenarios.knocks3(s, 'dev') },
+    knocks4: { label: 'Synthetic · four knocks', make: s => SIM.scenarios.knocks4(s) },
+    walking: { label: 'Synthetic · walking, phone in hand', make: s => SIM.scenarios.walking(s, 8) },
+    scooterIdle: { label: 'Synthetic · engine idling', make: s => SIM.scenarios.scooterIdle(s, 8) },
+    handling: { label: 'Synthetic · picking up and putting down', make: s => SIM.scenarios.handling(s, 8) }
+  };
+  let kseed = 1;
+  function kpress(btn) { document.querySelectorAll('.gloves .explore__src button').forEach(b => b.setAttribute('aria-pressed', String(b === btn))); }
+  function krender(run, label, kind, note) {
+    const tag = $('[data-ksource]');
+    tag.textContent = label; tag.dataset.kind = kind;
+    const off = run.trace.filter(p => p.status === 'too-much-motion' || p.status === 'sensor-unreliable').length / Math.max(1, run.trace.length);
+    $('[data-k-patterns]').textContent = String(run.patterns.length);
+    $('[data-k-knocks]').textContent = String(run.knocks.length);
+    $('[data-k-abstain]').textContent = (100 * off).toFixed(0) + '%';
+    chart.energy($('[data-k-chart]'), run, { alt: `${label}. ${run.knocks.length} knocks heard, ${run.patterns.length} patterns, not listening ${(100 * off).toFixed(0)}% of the time.` });
+    $('[data-k-status]').textContent = note || (run.patterns.length ? `Knock pattern detected at ${(run.patterns[0].t / 1000).toFixed(1)} s.` : off > 0.3 ? 'No pattern: too much movement, so the detector refused to listen.' : 'No pattern: the knocks didn’t form one clean triple.');
+  }
+  function kscene(btn) {
+    kstop();
+    kpress(btn);
+    const sc = KSCENES[btn.dataset.kscene];
+    const run = K.detectAll(sc.make(kseed++).samples);
+    krender(run, sc.label + ' · seed ' + (kseed - 1), 'synthetic');
+  }
+  let kcleanup = () => {};
+  function kstop() { kcleanup(); kcleanup = () => {}; }
+  async function krecord(btn) {
+    kstop();
+    kpress(btn);
+    const sensor = window.DeviceMotionEvent;
+    const say = t => { $('[data-k-status]').textContent = t; };
+    if (!window.isSecureContext) return say('Recording needs HTTPS or localhost. The synthetic scenes still work.');
+    if (!sensor) return say('This browser does not share motion. Try a phone.');
+    try { if (typeof sensor.requestPermission === 'function' && (await sensor.requestPermission()) !== 'granted') return say('Motion permission was declined. Nothing was recorded.'); }
+    catch { return say('Motion permission could not be requested.'); }
+    const samples = [];
+    say('Recording 8 seconds. Hold the phone still, then knock three times on its back.');
+    const onMotion = e => {
+      const a = e.accelerationIncludingGravity && Number.isFinite(e.accelerationIncludingGravity.x) ? e.accelerationIncludingGravity : e.acceleration;
+      if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) return;
+      samples.push({ t: e.timeStamp, x: a.x, y: a.y, z: a.z });
+      if (samples.length > 1 && e.timeStamp - samples[0].t >= 8000) finish();
+    };
+    const onHide = () => { if (document.hidden) { kstop(); say('Recording stopped: the page was hidden. Nothing was kept.'); } };
+    const timeout = setTimeout(() => { if (samples.length < 20) { kstop(); say('No usable motion arrived. This browser may be withholding the sensor.'); } }, 10000);
+    function finish() {
+      const copy = samples.map(p => ({ ...p, t: p.t - samples[0].t }));
+      kstop();
+      krender(K.detectAll(copy), 'Recorded on this phone · not saved', 'recorded');
+    }
+    kcleanup = () => { clearTimeout(timeout); window.removeEventListener('devicemotion', onMotion); document.removeEventListener('visibilitychange', onHide); samples.length = 0; };
+    window.addEventListener('devicemotion', onMotion);
+    document.addEventListener('visibilitychange', onHide);
+  }
+
   function enter() {
     if (!ready) {
       ready = true;
+      document.querySelectorAll('[data-kscene]').forEach(b => b.addEventListener('click', () => kscene(b)));
+      $('[data-krecord]').addEventListener('click', e => krecord(e.currentTarget));
       document.querySelectorAll('[data-case]').forEach(b => b.addEventListener('click', () => synthetic(b)));
       $('[data-capture]').addEventListener('click', e => record(e.currentTarget));
       $('[data-cancel]').addEventListener('click', () => {
@@ -140,9 +202,11 @@
     }
     compare();
     synthetic(document.querySelector('[data-case="3"]'));
+    kseed = 1;
+    kscene(document.querySelector('[data-kscene="knocks3"]'));
   }
 
-  function leave() { stop(); }
+  function leave() { stop(); kstop(); }
 
   window.kanpanLab = { enter, leave };
 })();

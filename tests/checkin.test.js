@@ -139,3 +139,18 @@ test('the public replay drives the same model', () => {
   const good = [{ at: at(5, 12), do: 'tap' }];
   assert.equal(m.contactView(m.replay(good, at(5, 22))).headline, 'Checked in 05:12');
 });
+
+test('a late receipt that beats the deadline worker still records the missed deadline once', () => {
+  // The deadline passes while the phone is online but no worker has run yet:
+  // simulate by moving the clock without advance() and delivering directly.
+  let s = m.tap(m.createSession('a'));
+  s = { ...s, now: at(5, 24) }; // 4 min past the 05:20 deadline, nothing recorded yet
+  assert.equal(overdue(s).length, 0);
+  s = m.deliver(s, 'a', s.device.pending.key);
+  assert.deepEqual(s.server.events.map(e => e.type), ['started', 'received', 'overdue', 'received']);
+  assert.equal(m.hhmm(overdue(s)[0].at), '05:20');
+  assert.equal(received(s).at(-1).late, true);
+  // The worker arriving afterwards must not add a second overdue event.
+  s = m.advance(s, 60);
+  assert.equal(overdue(s).length, 1);
+});

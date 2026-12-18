@@ -82,5 +82,44 @@
     });
   }
 
-  window.kanpanChart = { spectrum, trace };
+  // Knock detector view: high-passed energy (log scale), adaptive threshold,
+  // regions where the detector abstained, knocks and accepted check-ins.
+  function energy(host, run, opts = {}) {
+    mount(host, (svg, w, h) => {
+      const L = 6, R = 14, T = 30, B = 26;
+      const tr = run.trace;
+      const t0 = tr.length ? tr[0].t : 0;
+      const span = Math.max(1000, (tr.length ? tr.at(-1).t : 1000) - t0);
+      const x = t => L + ((t - t0) / span) * (w - L - R);
+      const lo = -4, hi = 3;
+      const y = v => { const l = Math.log10(Math.max(v, 1e-4)); return T + (1 - (Math.min(hi, l) - lo) / (hi - lo)) * (h - T - B); };
+      // abstain shading
+      let start = null;
+      const shade = (a, b) => svg.append(el('rect', { class: 'kc-off', x: x(a), y: T - 6, width: Math.max(1, x(b) - x(a)), height: h - T - B + 6 }));
+      for (const p of tr) {
+        const off = p.status === 'too-much-motion' || p.status === 'sensor-unreliable';
+        if (off && start === null) start = p.t;
+        if (!off && start !== null) { shade(start, p.t); start = null; }
+      }
+      if (start !== null) shade(start, tr.at(-1).t);
+      svg.append(el('line', { class: 'ch-axis', x1: L, x2: w - R, y1: h - B, y2: h - B }));
+      for (let s = 0; s <= span / 1000; s++) {
+        const xx = x(t0 + s * 1000);
+        svg.append(el('line', { class: 'ch-grid', x1: xx, x2: xx, y1: h - B, y2: h - B + 4 }));
+        if (s % 2 === 0 || span < 7000) svg.append(el('text', { class: 'ch-label', x: xx, y: h - 6, 'text-anchor': s === 0 ? 'start' : 'middle' }, s + ' s'));
+      }
+      const line = key => tr.filter(p => p.status !== 'warming-up').map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p[key]).toFixed(1)}`).join('');
+      svg.append(el('path', { class: 'kc-e', d: line('e') }));
+      svg.append(el('path', { class: 'kc-thr', d: line('threshold') }));
+      for (const k of run.knocks) svg.append(el('circle', { class: 'kc-knock', cx: x(k.t), cy: y(k.energy), r: 4 }));
+      for (const p of run.patterns) {
+        svg.append(el('line', { class: 'kc-pat', x1: x(p.t), x2: x(p.t), y1: T - 4, y2: h - B }));
+        svg.append(el('text', { class: 'ch-peak', x: Math.min(x(p.t) + 4, w - 70), y: T - 10 }, 'check-in'));
+      }
+      svg.append(el('text', { class: 'ch-label', x: L, y: 12 }, 'Energy, (m/s²)², log'));
+      svg.setAttribute('aria-label', opts.alt || `Knock detector: ${run.knocks.length} knocks, ${run.patterns.length} check-ins.`);
+    });
+  }
+
+  window.kanpanChart = { spectrum, trace, energy };
 })();

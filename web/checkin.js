@@ -95,6 +95,10 @@
       receipt = { key, tappedAt: ev.tappedAt, receivedAt: ev.at };
     } else {
       const late = s.now > server.deadline;
+      // Race: a late receipt can reach the server before the deadline worker
+      // has run. Record the missed deadline first, once, so the history is the
+      // same whichever arrives first.
+      server = recordOverdue(server, s.now);
       receipt = { key, tappedAt: p.tappedAt, receivedAt: s.now };
       const last = server.events[server.events.length - 1];
       server = {
@@ -123,19 +127,21 @@
   }
 
   // Only the server can declare a check-in overdue, and only once per deadline.
+  // Idempotent: at most one overdue event per deadline, whoever calls first.
+  function recordOverdue(server, now) {
+    if (!(now > server.deadline) || server.overdueFor === server.deadline) return server;
+    const last = server.events[server.events.length - 1];
+    return {
+      ...server,
+      overdueFor: server.deadline,
+      events: [...server.events, { n: last.n + 1, type: 'overdue', at: server.deadline, dueAt: server.deadline }]
+    };
+  }
+
   function advance(s, seconds) {
     if (!s || !(seconds > 0)) return s;
     const now = s.now + seconds;
-    let server = s.server;
-    if (now > server.deadline && server.overdueFor !== server.deadline) {
-      const last = server.events[server.events.length - 1];
-      server = {
-        ...server,
-        overdueFor: server.deadline,
-        events: [...server.events, { n: last.n + 1, type: 'overdue', at: server.deadline, dueAt: server.deadline }]
-      };
-    }
-    return { ...s, now, server };
+    return { ...s, now, server: recordOverdue(s.server, now) };
   }
 
   const setLoseNextReply = (s, on) => (s ? { ...s, loseNextReply: !!on } : s);

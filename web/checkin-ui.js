@@ -69,13 +69,13 @@
 
   function renderPanel(s) {
     const panel = $('[data-dpanel]');
-    panel.hidden = !s;
+    panel.hidden = !s || panel.hasAttribute('data-off');
     if (!s) return;
     const net = $('[data-act="net"]', panel);
     net.setAttribute('aria-pressed', String(s.network === 'offline'));
     net.textContent = s.network === 'offline' ? 'Phone signal: off' : 'Phone signal: on';
     $('[data-act="lose"]', panel).checked = s.loseNextReply;
-    $('[data-dsum]', panel).textContent = `${m.hhmm(s.now)} · ${s.network === 'online' ? 'signal on' : 'no signal'}`;
+    $('[data-dsum]', panel).textContent = `${m.hhmm(s.now)} · phone ${s.network === 'online' ? 'online' : 'offline'}`;
   }
 
   function render() {

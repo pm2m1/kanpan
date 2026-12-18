@@ -1,0 +1,171 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Kanpan deadline service. Keeps a rider's check-in deadline off the phone:
+  HTTP API + Lambda + DynamoDB, with one EventBridge Scheduler one-time
+  schedule per deadline. No SMS, no location, no accounts. Data expires via TTL.
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Origin allowed by CORS, e.g. https://main.xxxx.amplifyapp.com. '*' is acceptable because no cookies are used.
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    AllowedValues: [1, 3, 5, 7, 14, 30]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 10
+    CodeUri: .
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref Table
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  DeadlineGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub '${AWS::StackName}-deadlines'
+
+  # Scheduler assumes this role to invoke the deadline function, nothing else.
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: invoke-deadline
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt DeadlineFunction.Arn
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, OPTIONS]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/aws.api
+      Description: Kanpan HTTP API (start, check in, timeline, end)
+      LoggingConfig:
+        LogGroup: !Ref ApiLogs
+      Environment:
+        Variables:
+          SCHEDULE_GROUP: !Ref DeadlineGroup
+          DEADLINE_FUNCTION_ARN: !GetAtt DeadlineFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:DeleteSchedule]
+              Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${DeadlineGroup}/*'
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerRole.Arn
+              Condition:
+                StringEquals: { 'iam:PassedToService': scheduler.amazonaws.com }
+      Events:
+        Start:    { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /sessions, Method: POST } }
+        Timeline: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}', Method: GET } }
+        CheckIn:  { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}/checkins', Method: POST } }
+        End:      { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}/end', Method: POST } }
+        Health:   { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /health, Method: GET } }
+
+  DeadlineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/aws.deadline
+      Description: Records a missed deadline once, if no check-in arrived in time
+      LoggingConfig:
+        LogGroup: !Ref DeadlineLogs
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Version: '2012-10-17'
+          Statement:
+            # Rescheduling when fired early; scoped to this stack's group.
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:DeleteSchedule]
+              Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${AWS::StackName}-deadlines/*'
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub '/kanpan/${AWS::StackName}/api'
+      RetentionInDays: !Ref LogRetentionDays
+
+  DeadlineLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub '/kanpan/${AWS::StackName}/deadline'
+      RetentionInDays: !Ref LogRetentionDays
+
+  # Fires if the deadline worker itself fails. No action attached by default:
+  # add an SNS topic subscription if you want email.
+  DeadlineErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Kanpan deadline worker errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref DeadlineFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Description: Put this in web/config.js as KANPAN_CONFIG.api
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  TableName:
+    Value: !Ref Table
+  ScheduleGroup:
+    Value: !Ref DeadlineGroup

@@ -1,50 +1,73 @@
-# Proposed AWS adapter (not deployed)
+# Kanpan deadline service on AWS
 
-> **Status: proposal only.** This repository deploys no AWS resources, sends no messages and has produced no AWS logs. The frontend runs against a local demo adapter (`web/demo-store.js`). This document does not satisfy any hackathon AWS requirement on its own.
+> **Status:** implemented in `backend/`, unit- and integration-tested locally (`node --test`), built with `sam build`, and linted with `cfn-lint`. **Not yet deployed by the project team** at the time of writing: deploy it with `docs/DEPLOY.md`. No SMS, calls or push messages are sent.
 
 ## Why a server at all
 
-A phone alarm only reminds the rider. A deadline kept **off the phone** can still notice a missed check-in when the phone is dead, offline or closed. The local demo simulates that service inside the browser. A browser timer does not survive a closed tab, and the demo doesn't pretend otherwise.
+A phone can only remind its owner. On a cold morning the phone itself is often what fails: lithium-ion batteries can shut a phone down in the cold, signal drops, a browser tab gets closed. A deadline kept on the phone dies with the phone. Kanpan keeps the deadline on AWS. If nothing arrives by then, **the server records it**, and the contact sees it whatever happened to the rider's phone.
 
-## What the frontend already expects
+## Architecture (the smallest that does the job)
 
-`web/checkin.js` models two sides of one session:
+```
+Rider phone (browser)                    Contact (any browser, share link)
+  outbox in localStorage                    polls every 10 s; shows data age
+  key fixed at tap; retries same key        alerts on this device while open
+        │  POST /sessions/{id}/checkins            │  GET /sessions/{id}
+        ▼                                          ▼
+   API Gateway HTTP API ──► Lambda  api  (Node 22, arm64) ──► DynamoDB (one partition per shift)
+                                 │  CreateSchedule at(deadline+1s)              ▲
+                                 ▼                                              │
+                       EventBridge Scheduler (one-time, auto-delete) ──► Lambda deadline
+```
 
-| Demo function | Real service equivalent |
+Step Functions was considered and **not used**. One wait per deadline is exactly what a one-time Scheduler schedule does, at a lower cost and with less code. Bedrock was also considered and not used: no step here needs language generation, and wording that matters for safety stays deterministic.
+
+## Data model (single table)
+
+| sk | Contents |
 |---|---|
-| `tap()` creates a check-in with an idempotency key | Phone stores `{key, tappedAt}` locally until acknowledged |
-| `transport.send(sessionId, key)` in `demo-store.js` | `POST /sessions/{id}/checkins` with `{key, tappedAt}` |
-| `deliver()` records a receipt once per key | Lambda conditional write; response carries `receivedAt` |
-| `advance()` flags `overdue` once per deadline | Step Functions (or EventBridge Scheduler) fires at the deadline |
-| `contactView()` reads server events only | `GET /sessions/{id}/timeline` with a contact share token |
+| `META` | token hashes (SHA-256), names, interval, `deadline`, `deadlineVer`, `overdueVer`, `endedAt`, `expiresAt`, `ttl` |
+| `K#<key>` | the receipt for one idempotency key (returned unchanged to any retry) |
+| `E#<ms>#<rank><kind>#<id>` | timeline events: `1S` start, `2O` overdue (id `v<ver>`, deterministic), `3R` received, `4X` end |
 
-The rider UI shows **Received** only after the adapter returns an acknowledgement. Swapping the adapter means replacing `transport` and loading `server` state from the timeline endpoint instead of local storage.
+Tokens are 192-bit random values. Only their hashes are stored, and they are compared in constant time. A wrong token and a missing session both return 404. The contact's token sits in the URL **fragment**, which browsers never send to servers or in `Referer` headers.
 
-## Sketch
+## The race this design is built around
 
-```
-Phone ──HTTPS──▶ API Gateway (HTTP API)
-                   ├─ POST /sessions                 → Lambda startSession
-                   ├─ POST /sessions/{id}/checkins   → Lambda recordCheckIn
-                   └─ GET  /sessions/{id}/timeline   → Lambda readTimeline (contact)
-Lambda ──▶ DynamoDB  table kanpan-sessions
-             PK = SESSION#{id}
-             SK = META               { intervalMin, deadline, deadlineVersion, ttl }
-             SK = EVENT#{iso}#{key}  { type: received|overdue|started, tappedAt, late, dueAt }
-             SK = KEY#{key}          (written with attribute_not_exists → idempotent retries)
-Step Functions (Standard): Wait until deadline → Lambda checkDeadline
-             if META.deadlineVersion unchanged and no receipt ≤ deadline:
-               write one OVERDUE event (conditional), optionally notify
-```
+*A late check-in can reach the server after its deadline but before the deadline worker runs.*
 
-* **Idempotency.** `recordCheckIn` uses a DynamoDB transaction: put `KEY#{key}` with `attribute_not_exists(SK)`, then append the event and move the deadline. A retry of the same key returns the original `receivedAt`. That matches the demo's "Try again. It won't be counted twice."
-* **Deadlines.** Each accepted check-in increments `deadlineVersion` and starts a new wait. An older execution wakes, sees a newer version, and exits. EventBridge Scheduler one-time schedules are a cheaper alternative to one execution per deadline.
-* **Late receipts.** A check-in arriving after the overdue event is appended with `late: true`. The overdue event is never rewritten.
-* **Optional notification channel.** SNS (SMS), SES (email) or a messaging provider. Wording stays factual: "No check-in from Arjun reached Kanpan by 05:20." No inference about cause, safety or health.
-* **Data kept.** Session id, interval, event times, idempotency keys. No location, motion samples, contacts list or device telemetry. TTL removes items after the shift.
+Three writers can record a missed deadline:
 
-## Open questions before building
+1. the **scheduled worker**;
+2. the **late check-in** itself;
+3. **read-repair**, when anyone loads the timeline.
 
-* Contact authentication: share link with an expiring token, or OTP to the contact.
-* Clock trust: show `tappedAt` as "the phone recorded", never as a verified time (the demo already does).
-* Cost and abuse limits on notifications; opt-in by the contact before any message is sent.
+Every write is a DynamoDB transaction conditioned on the META pair `(deadlineVer, overdueVer)` that the writer read:
+
+* A late check-in that sees `now > deadline` and `overdueVer ≠ deadlineVer` writes, in **one transaction**, the overdue event for that deadline, its own receipt, and the new deadline (`deadlineVer + 1`, `overdueVer = old deadlineVer`).
+* The worker, invoked with `{sessionId, ver}`, exits if `deadlineVer ≠ ver` (stale) or `overdueVer = ver` (already done). Otherwise it writes the overdue event and sets `overdueVer`.
+* Whoever loses the race gets a conditional failure, re-reads, and finds nothing left to do.
+
+The resulting history is **identical in either order**: `started, …, overdue(at = deadline), received(late)`. Tests: `tests/backend.test.mjs` covers both orders, plus 40 random interleavings of worker, late check-in, read-repair and a duplicate retry. Each run must produce exactly one overdue event and one receipt.
+
+## Other failure cases handled
+
+| Case | Behaviour |
+|---|---|
+| Lost reply (server stored it, phone never heard) | Phone shows **Not confirmed** and retries with the **same key**. The server returns the original receipt (HTTP 200, `status: duplicate`). |
+| Double tap / concurrent duplicates | One outstanding check-in per phone. Concurrent same-key requests: `K#` conditional put, so one wins. |
+| Browser closed during deadline | The worker records overdue independently. The outbox survives in `localStorage` and sends on reopen. |
+| Reload mid-send | Resumes as **Not confirmed**, never as received. |
+| Phone clock wrong | Server time decides everything. A `tappedAt` more than 2 min in the future, or before the shift, is dropped and flagged. |
+| Scheduler call fails | Receipt still stored. Read-repair records the overdue event on the next timeline read. The failure is logged. |
+| Worker fires early | Records nothing and reschedules. |
+| Stale schedule after a newer check-in | The worker sees `deadlineVer ≠ ver` and exits. The old schedule is also deleted best-effort. |
+| Shift ended | Later check-ins get 409. Retries of old keys still get their receipt. The worker exits. |
+| Expiry | After 16 h every request gets 410. DynamoDB TTL deletes items about a day later. |
+| Abuse | HTTP API throttle 10 rps / burst 20; 2 KB body limit; 400 events per shift. |
+
+## Not built (deliberately)
+
+* **Notifications** (SMS, voice, email, push). No paid services. The contact page alerts on its own device while open. Web Push (VAPID) is the next step, and it would be shown as "sent to your browser", never as "Meera saw it".
+* **Accounts.** A shift is the unit; links expire.
+* **Location, motion, phone numbers.** Never sent to the server.

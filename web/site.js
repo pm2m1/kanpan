@@ -70,6 +70,8 @@
 
       // future is veiled first, so labels about the past stay legible on top
       if (t < SPAN) svg.append(svgEl('rect', { x: x(t), y: 4, width: x(SPAN) - x(t), height: yAx - 4, fill: '#fbf6ee', opacity: .72 }));
+      // the "now" line sits under every label; labels carry a paper halo
+      svg.append(svgEl('line', { x1: x(t), x2: x(t), y1: 14, y2: yAx, stroke: C.cobalt, 'stroke-width': 2 }));
 
       // lanes
       svg.append(svgEl('text', { x: L, y: yP - 30, fill: C.ink2, 'font-size': fs, 'font-weight': 650 }, 'Arjun’s phone'));
@@ -125,10 +127,10 @@
         svg.append(svgEl('line', { x1: x(n), x2: x(n), y1: yAx, y2: yAx + 5, stroke: C.ink2 }));
         svg.append(svgEl('text', { x: x(n), y: yAx + 20, fill: C.ink2, 'font-size': fs - 1, 'text-anchor': n === 0 ? 'start' : n === SPAN ? 'end' : 'middle', class: 't-num' }, m.hhmm(at(n))));
       }
-      svg.append(svgEl('line', { x1: x(t), x2: x(t), y1: 14, y2: yAx, stroke: C.cobalt, 'stroke-width': 2 }));
       const cx = Math.min(Math.max(x(t), L + 22), w - R - 22);
       svg.append(svgEl('rect', { x: cx - 24, y: 0, width: 48, height: 20, rx: 10, fill: C.cobalt }));
       svg.append(svgEl('text', { x: cx, y: 14.5, fill: '#f7f0e4', 'font-size': 12, 'font-weight': 650, 'text-anchor': 'middle', class: 't-num' }, clock));
+      svg.querySelectorAll('text').forEach(n => { if (n.getAttribute('fill') !== '#f7f0e4') n.classList.add('halo'); });
       host.replaceChildren(svg);
     }
 
@@ -149,8 +151,52 @@
     window.kanpanChart.spectrum(root.querySelector('[data-spec="mag"]'), mag, { label: 'Vector magnitude', warn: true });
   }
 
+  // Hero: the same morning, played on two small screens. Driven by replay(),
+  // so it can never disagree with the app. Pausable; still under reduced motion.
+  function duo(root) {
+    const steps = [
+      { min: 0, cap: '05:10 · Arjun stops for chai. His last check-in reached Kanpan at 04:50.' },
+      { min: 2, cap: '05:12 · No signal at the stall. His tap is saved on the phone, but nothing has arrived.' },
+      { min: 11, cap: '05:21 · The 05:20 deadline passes. Kanpan’s server records it, with no help from the phone.' },
+      { min: 17, cap: '05:27 · Signal returns. One late check-in arrives, next to the missed deadline.' }
+    ];
+    const clock = root.querySelector('[data-duo-clock]');
+    const cap = root.querySelector('[data-duo-cap]');
+    const wire = root.querySelector('[data-duo-wire]');
+    const pause = root.querySelector('[data-duo-pause]');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    let i = 0, timer = null, paused = reduce.matches;
+    function show(k) {
+      const st = steps[k];
+      const s = m.replay(SCRIPTS.drops, at(st.min), 'duo');
+      const views = { rider: m.riderView(s), contact: m.contactView(s) };
+      for (const side of ['rider', 'contact']) {
+        const box = root.querySelector(`[data-duo-side="${side}"]`);
+        box.dataset.kind = views[side].kind;
+        box.querySelector('use').setAttribute('href', '#' + ICON[views[side].kind]);
+        box.querySelector('[data-duo-head]').textContent = views[side].headline;
+      }
+      wire.dataset.state = s.network === 'offline' ? 'down' : 'up';
+      clock.textContent = m.hhmm(at(st.min));
+      cap.textContent = st.cap;
+    }
+    function loop() { clearTimeout(timer); if (paused) return; timer = setTimeout(() => { i = (i + 1) % steps.length; show(i); loop(); }, 3200); }
+    pause.addEventListener('click', () => {
+      paused = !paused;
+      pause.setAttribute('aria-pressed', String(paused));
+      pause.textContent = paused ? 'Play' : 'Pause';
+      loop();
+    });
+    if (paused) { i = 2; pause.textContent = 'Play'; pause.setAttribute('aria-pressed', 'true'); }
+    show(i);
+    loop();
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else loop(); });
+  }
+
   window.kanpanSite = {
     init() {
+      const du = document.querySelector('[data-duo]');
+      if (du) duo(du);
       const rl = document.querySelector('[data-receipt-line]');
       if (rl) receiptLine(rl);
       const pv = document.querySelector('[data-preview]');

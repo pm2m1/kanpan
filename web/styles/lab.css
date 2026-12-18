@@ -64,3 +64,16 @@
 .ch-trace--rect { stroke: var(--alert-n); stroke-dasharray: 4 3; }
 .ch-zero { stroke: rgba(197, 200, 224, .35); stroke-dasharray: 2 4; }
 .ch-empty { fill: var(--cream-2); font: 500 14px var(--font-ui); }
+
+/* ---------- glove mode ---------- */
+.gloves { margin-top: var(--s8); display: grid; gap: var(--s4); }
+.gloves h2 { font: 600 var(--t-xl)/1.1 var(--font-display); }
+.gloves__lede { color: var(--cream-2); max-width: var(--measure); }
+.gloves__status { color: var(--cream); min-height: 1.5em; }
+.lab code { font-family: var(--font-num); font-size: .9em; }
+.kc-off { fill: rgba(242, 182, 94, .12); }
+.kc-e { fill: none; stroke: var(--cobalt-soft); stroke-width: 1.5; stroke-linejoin: round; }
+.kc-thr { fill: none; stroke: var(--cream-2); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.kc-knock { fill: var(--chai); stroke: var(--night-2); stroke-width: 2; }
+.kc-pat { stroke: var(--ok-n); stroke-width: 2.5; }
+.tag[data-kind="synthetic"]::before { background: var(--cobalt-soft); }

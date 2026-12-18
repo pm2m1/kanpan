@@ -10,3 +10,5 @@ coverage/
 *.log
 recordings/
 private/
+e2e-shots/
+.aws-sam/
