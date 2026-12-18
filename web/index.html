@@ -1,49 +1,391 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kanpan · Motion lab</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f1f5f5;color:#142f3f;font:16px/1.5 system-ui,sans-serif}
-main{max-width:960px;margin:auto;padding:32px 20px}
-header,.line,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header,.line{justify-content:space-between}
-header{font-size:22px;font-weight:750;padding-bottom:20px;border-bottom:1px solid #cfdddd}
-small{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:650}
-h1{font-size:clamp(32px,6vw,50px);letter-spacing:-.05em;margin:24px 0 0}
-p{max-width:70ch;margin:8px 0 20px}
-button{border:1px solid #b2c8cc;border-radius:10px;background:white;color:inherit;font:inherit;padding:12px 18px;cursor:pointer}
-button[aria-pressed=true]{background:#006858;border-color:#006858;color:white}
-button:hover{outline:2px solid #77a8a4}
-section{border-radius:20px;background:#0c2839;color:white;padding:clamp(16px,4vw,32px);margin:22px 0}
-#source{color:#6dedc4}#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:22px}
-strong{display:block;font-size:clamp(22px,4vw,36px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}
-section small,section p{color:#bbd2db}section p{font-size:14px;margin:10px 0 0}
-canvas{display:block;width:100%;height:230px;margin-top:18px}
-aside{padding:16px 18px;background:#e0ebe9;border-left:4px solid #007a67}
-@media(max-width:500px){button{flex:1;padding:10px 8px;font-size:14px}#capture{flex-basis:100%}small{letter-spacing:.5px;font-size:10px}}
-</style>
-<main>
-<header><span>Kanpan <span lang="hi">कंपन</span></span><small>Winter Hacks &nbsp; / &nbsp; Motion lab</small></header>
-<h1>What moved the phone?</h1>
-<p>Explore the same motion with two different calculations. Try the magnitude example to see how a 3 Hz input can appear at 6 Hz.</p>
-<nav aria-label="Signal source">
-<button data-case="3">3 Hz</button><button data-case="abs">3 Hz · magnitude</button>
-<button data-case="8">8 Hz</button><button id="capture">Record 4 seconds</button>
-</nav>
-<section>
-<div class="line"><small id="source">Synthetic input</small><small>Relative power</small></div>
-<div id="metrics">
-<div><small>Peak · Hz</small><strong id="peak">—</strong></div>
-<div><small>4–12 Hz share</small><strong id="share">—</strong></div>
-<div><small>Samples / s</small><strong id="rate">—</strong></div>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kanpan · कंपन: a cold-morning check-in prototype</title>
+<meta name="description" content="A Winter Hacks prototype for outdoor workers in India: a quick check-in that shows whether it actually arrived, and a motion lab that explains why a 3 Hz input can read as 6 Hz.">
+<meta name="theme-color" content="#121633">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121633'/%3E%3Cpath d='M8 20a8 8 0 0 1 16 0z' fill='%23f2a93b'/%3E%3Cpath d='M3 20h4l1.5-2.5 2 5 2-5 1.5 2.5h15' fill='none' stroke='%23f7f0e4' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/site.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/lab.css">
+</head>
+<body data-route="home">
+<a class="skip" href="#main" data-skip>Skip to content</a>
+
+<!-- Shared drawings. Original artwork for Kanpan; colours come from CSS variables. -->
+<svg width="0" height="0" class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <radialGradient id="glow"><stop offset="0" stop-color="#f2a93b" stop-opacity=".55"/><stop offset="1" stop-color="#f2a93b" stop-opacity="0"/></radialGradient>
+  </defs>
+  <symbol id="mark" viewBox="0 0 32 32">
+    <path d="M8 20a8 8 0 0 1 16 0z" fill="var(--mark-sun, #f2a93b)"/>
+    <path d="M3 20h4l1.5-2.5 2 5 2-5 1.5 2.5h15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-received" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7 12.5 3.2 3.2L17 9" fill="none" stroke="var(--on-status, #fff)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-waiting" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="3.6 3"/></symbol>
+  <symbol id="i-sending" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></symbol>
+  <symbol id="i-failed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 7v6.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-due" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 7v5l3.5 2.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+
+  <!-- One North Indian street, drawn once. The hero shows it at 05:10, the footer at dawn. -->
+  <symbol id="street" viewBox="0 0 1440 300" preserveAspectRatio="xMidYMax slice">
+    <g class="sc-hatch">
+      <path d="M0 24H1440M0 44H1440M0 62H1440M0 79H1440M0 95H1440M0 110H1440M0 124H1440M0 137H1440" stroke-width=".7"/>
+      <path d="M0 149H1440M0 160H1440M0 170H1440M0 179H1440M0 187H1440" stroke-width="1.1"/>
+      <path d="M0 194H1440M0 200.5H1440M0 206.5H1440M0 212H1440M0 217H1440M0 221.5H1440M0 225.5H1440" stroke-width="1.6"/>
+    </g>
+    <circle class="sc-sun" cx="1156" cy="150" r="46"/>
+    <circle class="sc-moon" cx="1210" cy="54" r="7"/>
+    <g class="sc-wire" fill="none">
+      <path d="M0 96Q180 122 362 84T860 92T1440 94"/>
+      <path d="M0 106Q190 130 362 94T860 102T1440 104"/>
+    </g>
+    <g class="sc-birds" fill="none"><path d="M610 104l5 4 5-4M628 102l4 3.5 4-3.5M1128 104l5 4 5-4"/></g>
+    <!-- left houses -->
+    <g class="sc-bld">
+      <rect x="-2" y="122" width="124" height="110"/><rect x="122" y="150" width="92" height="82"/><rect x="214" y="98" width="112" height="134"/>
+      <rect x="30" y="106" width="38" height="16"/><path d="M36 122v-0M62 122v0" />
+      <rect x="236" y="84" width="22" height="14"/>
+    </g>
+    <g class="sc-win">
+      <rect x="18" y="144" width="16" height="22"/><rect x="58" y="144" width="16" height="22"/><rect x="18" y="186" width="16" height="22"/><rect x="146" y="168" width="18" height="20"/><rect x="236" y="120" width="16" height="22"/><rect x="284" y="120" width="16" height="22"/><rect x="236" y="166" width="16" height="22"/><rect x="284" y="166" width="16" height="22"/>
+    </g>
+    <!-- pole -->
+    <g class="sc-line" fill="none"><path d="M362 232V70M340 82h44M348 92h28"/></g>
+    <!-- tea stall -->
+    <circle class="sc-glow" cx="612" cy="168" r="96" fill="url(#glow)"/>
+    <g class="sc-stall">
+      <rect x="530" y="148" width="164" height="84"/>
+    </g>
+    <path class="sc-awning" d="M514 150h196l-16-24H530z"/>
+    <path class="sc-line" fill="none" d="M543 126l-10 24M563 126l-6 24M583 126l-3 24M603 126v24M623 126l2 24M643 126l5 24M663 126l9 24M683 126l12 24"/>
+    <rect class="sc-board" x="568" y="102" width="88" height="22" rx="2"/>
+    <text class="sc-board-text" x="612" y="118.5" text-anchor="middle" lang="hi">चाय</text>
+    <path class="sc-line" fill="none" d="M612 150v12"/>
+    <circle class="sc-bulb" cx="612" cy="166" r="4.5"/>
+    <rect class="sc-counter" x="518" y="190" width="188" height="42"/>
+    <path class="sc-kettle" d="M552 190c0-12 6-17 14-17s14 5 14 17zM580 180l9-7"/>
+    <path class="sc-steam" fill="none" d="M589 170c-6-8 6-12 0-20s6-12 0-20"/>
+    <path class="sc-glass" d="M628 190l-2-12h10l-2 12zM644 190l-2-12h10l-2 12zM660 190l-2-12h10l-2 12z"/>
+    <!-- rider at the stall, tiny for scale -->
+    <g class="sc-figure">
+      <circle cx="482" cy="176" r="7.5"/>
+      <path d="M472 186h20l4 26h-7l-1 20h-6l-1-20h-2l-1 20h-6l-1-20h-6z"/>
+      <path d="M492 192l10 4" stroke-width="4" stroke-linecap="round" class="sc-arm"/>
+      <rect x="500" y="190" width="6" height="8" class="sc-cup"/>
+    </g>
+    <!-- parked scooter with delivery box -->
+    <g class="sc-scooter">
+      <rect class="sc-box" x="806" y="172" width="40" height="32" rx="2"/>
+      <path class="sc-body" d="M752 214h22l8-16h44l6 16h-8l-4-6h-36l-6 6h-26z"/>
+      <path class="sc-line" fill="none" d="M766 214l10-34h-8M776 180h6"/>
+      <circle class="sc-lamp" cx="764" cy="188" r="3.5"/>
+      <circle class="sc-wheel" cx="764" cy="222" r="10"/><circle class="sc-wheel" cx="826" cy="222" r="10"/>
+    </g>
+    <!-- neem tree -->
+    <g class="sc-tree"><path class="sc-line" fill="none" d="M934 232v-58M934 196l-14-14M934 188l16-16"/><circle cx="914" cy="160" r="28"/><circle cx="952" cy="150" r="32"/><circle cx="932" cy="124" r="26"/></g>
+    <!-- right houses, one window lit -->
+    <g class="sc-bld">
+      <rect x="1000" y="140" width="132" height="92"/><rect x="1180" y="110" width="140" height="122"/><rect x="1320" y="146" width="124" height="86"/>
+    </g>
+    <path class="sc-line" fill="none" d="M1000 176h132M1010 176v-14M1030 176v-14M1050 176v-14M1070 176v-14M1090 176v-14M1110 176v-14"/>
+    <g class="sc-win"><rect x="1024" y="190" width="18" height="24"/><rect x="1090" y="190" width="18" height="24"/><rect x="1204" y="132" width="18" height="24"/><rect x="1276" y="176" width="18" height="24"/><rect x="1346" y="168" width="18" height="22"/><rect x="1400" y="168" width="18" height="22"/></g>
+    <rect class="sc-lit" x="1240" y="132" width="18" height="24"/>
+    <!-- road -->
+    <rect class="sc-road" x="-2" y="232" width="1444" height="70"/>
+    <path class="sc-curb" d="M0 232.5H1440"/>
+    <path class="sc-mark" d="M0 268H1440"/>
+  </symbol>
+</svg>
+
+<header class="site-head" data-site>
+  <div class="wrap site-head__in">
+    <a class="lockup" href="#/" aria-label="Kanpan, कंपन. Home">
+      <svg class="lockup__mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span class="lockup__en">Kanpan</span><span class="lockup__hi" lang="hi">कंपन</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#/rider">Check-in demo</a>
+      <a href="#/contact">Contact view</a>
+      <a href="#/lab">Motion lab</a>
+      <a href="#limits">Limits</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<!-- ============ PUBLIC SITE ============ -->
+<div data-view="home">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero__in">
+      <div class="hero__copy">
+        <p class="flag flag--night"><span class="flag__dot" aria-hidden="true"></span>Winter Hacks prototype · Demo, no messages sent</p>
+        <h1 id="hero-title" tabindex="-1">Cold morning.<br>One quick <span class="nowrap">check-in.</span></h1>
+        <p class="hero__lede">Between deliveries, confirm a planned stop and see what your chosen contact would receive, and what they wouldn’t.</p>
+        <div class="cta-row">
+          <a class="btn btn--primary" href="#/rider">Try a check-in</a>
+          <a class="btn btn--ghost" href="#/lab">Explore motion lab</a>
+        </div>
+        <p class="hero__fine">Under a minute. No sign-up, contacts, location or sensors.</p>
+      </div>
+      <p class="hero__clock" aria-hidden="true"><span>05:10</span><small>Tea stall, between orders</small></p>
+    </div>
+    <svg class="scene scene--night" role="img" aria-label="Drawing: a quiet street before sunrise. A delivery scooter is parked by a lit tea stall; the rider stands at the counter with a glass of tea."><use href="#street" width="100%" height="100%"/></svg>
+  </section>
+
+  <section class="receipt" id="receipt" aria-labelledby="receipt-title">
+    <div class="wrap">
+      <header class="sect-head">
+        <p class="kicker">01 · Did it get through?</p>
+        <h2 id="receipt-title">A tap is not a receipt.</h2>
+        <p>Arjun’s phone knows when the tap happened. Meera only knows what reached Kanpan. Drag through the same twenty minutes and watch the gap open.</p>
+      </header>
+
+      <div class="rl" data-receipt-line>
+        <div class="rl__controls">
+          <fieldset class="seg-choice">
+            <legend>Signal at the tea stall</legend>
+            <label><input type="radio" name="rl-signal" value="holds"> <span>Signal holds</span></label>
+            <label><input type="radio" name="rl-signal" value="drops" checked> <span>Signal drops 05:11–05:26</span></label>
+          </fieldset>
+          <div class="rl__time">
+            <label for="rl-time">Demo time <output id="rl-time-out" for="rl-time">05:22</output></label>
+            <input id="rl-time" type="range" min="0" max="20" step="1" value="12" aria-valuetext="05:22">
+          </div>
+        </div>
+
+        <figure class="rl__fig">
+          <div class="rl__chart" aria-hidden="true" data-rl-chart></div>
+          <figcaption class="sr-only">Timeline from 05:10 to 05:30 showing when the phone tapped and when the check-in reached Kanpan. The two readouts below describe the same moment in words.</figcaption>
+        </figure>
+
+        <div class="rl__read" aria-live="polite" data-readout>
+          <div class="readout" data-side="phone"><p class="readout__who">Arjun sees</p><p class="readout__head"><svg class="ico" aria-hidden="true"><use href="#i-waiting"/></svg><span>Not received yet</span></p><p class="readout__detail">No signal. His 05:12 check-in is saved on the phone.</p></div>
+          <div class="readout" data-side="contact"><p class="readout__who">Meera sees</p><p class="readout__head"><svg class="ico" aria-hidden="true"><use href="#i-due"/></svg><span>Check-in overdue</span></p><p class="readout__detail">No update received since 04:50.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="signal" id="signal" aria-labelledby="signal-title">
+    <div class="wrap">
+      <header class="sect-head sect-head--night">
+        <p class="kicker">02 · For the curious</p>
+        <h2 id="signal-title">One 3 Hz shake. Two readings.</h2>
+        <p>Motion is a tempting trigger for a check-in, and an easy one to misread. Here the same synthetic 3 Hz input goes through two calculations, computed live by the lab’s own code.</p>
+      </header>
+      <div class="pair" data-preview>
+        <figure class="pair__item"><figcaption><span class="pair__name">Sum of axis power</span><span class="pair__peak" data-peak="axis">—</span></figcaption><div class="spec" data-spec="axis"></div></figure>
+        <figure class="pair__item"><figcaption><span class="pair__name">Vector magnitude</span><span class="pair__peak pair__peak--warn" data-peak="mag">—</span></figcaption><div class="spec" data-spec="mag"></div></figure>
+      </div>
+      <p class="pair__why">Taking the length of the motion vector flips every backward swing forward, so each 3 Hz cycle produces two bumps and the spectrum peaks at 6 Hz.</p>
+      <a class="link-arrow" href="#/lab">Open the motion lab</a>
+    </div>
+  </section>
+
+  <section class="limits" id="limits" aria-labelledby="limits-title">
+    <div class="wrap">
+      <header class="sect-head">
+        <p class="kicker">03 · Limits and privacy</p>
+        <h2 id="limits-title" tabindex="-1">What Kanpan knows, and what it never claims.</h2>
+      </header>
+      <div class="cols3">
+        <div><h3>Your contact sees</h3><ul><li>When a check-in reached Kanpan</li><li>That a deadline passed with nothing received</li><li>When a late check-in arrived, next to the missed deadline</li></ul></div>
+        <div><h3>Stays on the phone</h3><ul><li>Motion recordings, analysed and discarded in the tab</li><li>No location, no contacts import, no sign-up</li><li>This demo stores only fictional fixtures in your browser</li></ul></div>
+        <div><h3>Never claimed</h3><ul><li>That anyone is safe, unsafe, cold or shivering</li><li>Why a check-in is missing</li><li>Whether a phone has signal right now</li></ul></div>
+      </div>
+      <aside class="alt">
+        <h3>Why not just a phone alarm?</h3>
+        <p>An alarm reminds you, but nobody hears if you sleep through it. A scheduled message goes out whether or not you pressed anything. Kanpan’s idea is a deadline kept <em>off</em> the phone, so a missed check-in is still noticed when the phone is dead, and the rider can see whether a check-in actually arrived.</p>
+        <p class="alt__note"><strong>Not built yet:</strong> that off-phone deadline service. This demo simulates it inside your browser.</p>
+      </aside>
+    </div>
+  </section>
 </div>
-<canvas aria-label="Relative spectral power from 0.5 to 20 Hz. The shaded region spans 4 to 12 Hz."></canvas>
-<p id="status" role="status"></p>
-</section>
-<aside><b>Experimental motion only.</b> A peak cannot identify its cause or tell you whether a person is safe. Test indoors while stationary. Never induce cold stress or interact with this while driving.</aside>
-<p>Phone recordings require a supported browser on HTTPS or localhost. Samples stay in this tab and are discarded after analysis.</p>
+
+<!-- ============ OPERATIONAL APP (rider + contact) ============ -->
+<div class="app" data-app hidden>
+  <header class="appbar">
+    <a class="lockup lockup--sm" href="#/" aria-label="Kanpan home">
+      <svg class="lockup__mark" aria-hidden="true"><use href="#mark"/></svg><span class="lockup__en">Kanpan</span>
+    </a>
+    <p class="flag flag--app"><span class="flag__dot" aria-hidden="true"></span>Demo • no messages sent</p>
+    <nav class="switch" aria-label="Switch perspective">
+      <a href="#/rider" data-nav="rider">Rider</a><a href="#/contact" data-nav="contact">Contact</a>
+    </nav>
+  </header>
+
+  <div class="app__body">
+    <div data-view="rider" class="rider" hidden>
+      <section class="rider__intro" data-when="none">
+        <h1 tabindex="-1">Start a demo shift</h1>
+        <p class="lede">You’ll be <strong>Arjun</strong>, a delivery rider. Your check-ins go to <strong>Meera</strong>. Both are made up.</p>
+        <dl class="share">
+          <div><dt>Check in every</dt><dd>30 min</dd></div>
+          <div><dt>Meera sees</dt><dd>When a check-in reaches Kanpan, and when one is late</dd></div>
+          <div><dt>Never shared</dt><dd>Location, motion, contacts</dd></div>
+        </dl>
+        <p class="parked">Only check in while parked.</p>
+        <button class="btn-big" type="button" data-act="start">Start demo shift</button>
+      </section>
+
+      <section class="rider__session" data-when="session" aria-labelledby="rider-h">
+        <h1 id="rider-h" class="sr-only" tabindex="-1">Rider check-in</h1>
+        <div class="glance" data-glance role="status" aria-live="polite">
+          <svg class="glance__ico" aria-hidden="true"><use href="#i-received"/></svg>
+          <div><p class="glance__head" data-g-head>—</p><p class="glance__detail" data-g-detail></p></div>
+        </div>
+        <dl class="facts">
+          <div class="facts__due"><dt>Next check-in due</dt><dd><span class="num" data-f-due>—</span> <span data-f-in></span></dd></div>
+          <div><dt>Last received</dt><dd class="num" data-f-last>—</dd></div>
+          <div><dt>Contact</dt><dd>Meera <span class="muted">(demo)</span></dd></div>
+          <div><dt>Demo clock</dt><dd><span class="num" data-f-now>—</span> · <span data-f-net>signal on</span></dd></div>
+        </dl>
+        <div class="thumb">
+          <p class="parked">Only check in while parked.</p>
+          <button class="btn-big" type="button" data-act="tap">Check in</button>
+          <p class="thumb__note" data-tap-note aria-live="polite"></p>
+          <div class="thumb__row">
+            <a href="#/contact">See Meera’s view</a>
+            <button type="button" class="btn-text" data-act="end">End demo</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div data-view="contact" class="contact" hidden>
+      <section data-when="none">
+        <p class="who">Meera’s view · trusted contact</p>
+        <h1 tabindex="-1">No demo shift running</h1>
+        <p>Start one from the rider screen. Meera’s view will follow the same session.</p>
+        <button class="btn-big btn-big--paper" type="button" data-act="start-contact">Start demo shift</button>
+      </section>
+      <section data-when="session" aria-labelledby="contact-h">
+        <p class="who">Meera’s view · trusted contact (demo)</p>
+        <h1 id="contact-h" tabindex="-1" class="contact__title">Arjun’s check-ins</h1>
+        <div class="cstatus" data-cstatus role="status" aria-live="polite">
+          <svg class="cstatus__ico" aria-hidden="true"><use href="#i-received"/></svg>
+          <div><p class="cstatus__head" data-c-head>—</p><p class="cstatus__detail" data-c-detail></p></div>
+        </div>
+        <dl class="cfacts">
+          <div><dt>Agreed deadline</dt><dd class="num" data-c-due>—</dd></div>
+          <div><dt>Latest receipt</dt><dd class="num" data-c-latest>—</dd></div>
+          <div><dt>Arjun’s phone signal</dt><dd>Unknown <span class="muted">Kanpan can’t see it</span></dd></div>
+        </dl>
+        <p class="cnote">Kanpan only reports what reached it. It can’t tell why a check-in is missing, or how Arjun is. Follow what you two agreed.</p>
+        <h2 class="ctl-title">Today <span class="muted num" data-c-now></span></h2>
+        <ol class="ctl" data-c-events></ol>
+      </section>
+    </div>
+
+    <aside class="dpanel" aria-labelledby="dpanel-h" data-dpanel>
+      <button type="button" class="dpanel__toggle" aria-expanded="false" aria-controls="dpanel-body" data-dtoggle>
+        <span id="dpanel-h">Demo controls</span><span class="dpanel__sum" data-dsum></span>
+      </button>
+      <div class="dpanel__body" id="dpanel-body" hidden>
+        <p class="dpanel__hint">Simulate the morning. The demo clock only moves when you advance it.</p>
+        <div class="dpanel__grid">
+          <button type="button" class="chip" data-act="net" aria-pressed="false">Phone signal off</button>
+          <button type="button" class="chip" data-act="adv5">+5 min</button>
+          <button type="button" class="chip" data-act="adv15">+15 min</button>
+          <label class="chip chip--check"><input type="checkbox" data-act="lose"> Lose next reply</label>
+          <button type="button" class="chip chip--quiet" data-act="reset">Reset demo</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ============ MOTION LAB ============ -->
+<div data-view="lab" class="lab" hidden>
+  <div class="wrap">
+    <header class="lab__head">
+      <p class="kicker">Motion lab · signal processing demo</p>
+      <h1 tabindex="-1">One signal, two readings.</h1>
+      <p>The same synthetic 3 Hz input, analysed two ways by Kanpan’s analysis code. The input never changes. Only the calculation does.</p>
+    </header>
+
+    <section class="cmp" aria-labelledby="cmp-h">
+      <h2 id="cmp-h" class="sr-only">Comparison</h2>
+      <div class="cmp__input">
+        <p class="tag tag--synthetic">Synthetic input · 3 Hz sine on one axis</p>
+        <div class="trace" data-trace></div>
+      </div>
+      <div class="pair pair--lab">
+        <figure class="pair__item"><figcaption><span class="pair__name">Sum of axis power <small>Kanpan’s method</small></span><span class="pair__peak" data-lpeak="axis">—</span></figcaption><div class="spec spec--tall" data-lspec="axis"></div></figure>
+        <figure class="pair__item"><figcaption><span class="pair__name">Vector magnitude <small>rectified first</small></span><span class="pair__peak pair__peak--warn" data-lpeak="mag">—</span></figcaption><div class="spec spec--tall" data-lspec="mag"></div></figure>
+      </div>
+      <p class="pair__why">Magnitude discards direction, so every backward swing is counted as forward again and the 3 Hz input reads as a 6 Hz peak.</p>
+    </section>
+
+    <section class="explore" aria-labelledby="explore-h">
+      <h2 id="explore-h">Try a source</h2>
+      <div class="explore__src" role="group" aria-label="Signal source">
+        <button type="button" data-case="3" aria-pressed="false">3 Hz</button>
+        <button type="button" data-case="abs" aria-pressed="false">3 Hz · magnitude</button>
+        <button type="button" data-case="8" aria-pressed="false">8 Hz</button>
+        <button type="button" data-capture aria-pressed="false">Record 4 seconds</button>
+      </div>
+      <div class="instrument">
+        <div class="instrument__top">
+          <p class="tag" data-source>Synthetic input</p>
+          <p class="instrument__kind">Single-window spectrum · one 4 s window · not a spectrogram</p>
+        </div>
+        <dl class="metrics">
+          <div><dt>Peak</dt><dd><span data-m-peak>—</span> <small>Hz</small></dd></div>
+          <div><dt>4–12 Hz share</dt><dd><span data-m-share>—</span></dd></div>
+          <div><dt>Measured rate</dt><dd><span data-m-rate>—</span> <small>samples/s</small></dd></div>
+        </dl>
+        <div class="spec spec--main" data-main-spec></div>
+        <div class="instrument__status">
+          <p data-status role="status" aria-live="polite"></p>
+          <button type="button" class="btn-text btn-text--night" data-cancel hidden>Cancel recording</button>
+        </div>
+        <details class="astext">
+          <summary>Chart as text</summary>
+          <div data-astext></div>
+        </details>
+      </div>
+      <p class="lab__note">Recording needs a phone browser on HTTPS (or localhost) with motion access. Permission is requested only when you press Record. Samples stay in this tab and are discarded after analysis.</p>
+    </section>
+
+    <aside class="caution">
+      <p><strong>Experimental signal processing only.</strong> A spectral peak cannot say what moved the phone, or whether someone is cold or safe. Kanpan does not detect shivering, diagnose anything or reject interference. Test indoors, while still. Never induce cold exposure, and never use this while riding.</p>
+    </aside>
+  </div>
+</div>
 </main>
+
+<footer class="dawn" data-site>
+  <div class="wrap dawn__in">
+    <div class="dawn__close">
+      <p class="kicker kicker--ink">05:40 · first light</p>
+      <p class="dawn__line">By sunrise the check-in either arrived, or someone knows it didn’t.</p>
+      <a class="btn btn--ink" href="#/rider">Start the demo</a>
+    </div>
+    <nav class="dawn__nav" aria-label="Footer">
+      <div><h2>Try it</h2><a href="#/rider">Rider check-in</a><a href="#/contact">Contact view</a><a href="#/lab">Motion lab</a></div>
+      <div><h2>Project</h2><a href="https://github.com/pm2m1/kanpan">Source on GitHub</a><a href="https://github.com/pm2m1/kanpan#readme">README and run steps</a><a href="#limits">Limits and privacy</a></div>
+    </nav>
+  </div>
+  <svg class="scene scene--dawn" aria-hidden="true" focusable="false"><use href="#street" width="100%" height="100%"/></svg>
+  <p class="dawn__fine wrap">Winter Hacks 2026 prototype. Demo data only. Not a safety device. Original illustration.</p>
+</footer>
+
+<noscript><p class="noscript">The landing page works without JavaScript. The check-in demo and the motion lab need JavaScript.</p></noscript>
+
 <script src="motion.js"></script>
+<script src="checkin.js"></script>
+<script src="demo-store.js"></script>
+<script src="chart.js"></script>
+<script src="site.js"></script>
+<script src="checkin-ui.js"></script>
+<script src="lab.js"></script>
 <script src="app.js"></script>
+</body>
 </html>

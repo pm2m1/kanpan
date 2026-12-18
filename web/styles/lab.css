@@ -1,0 +1,66 @@
+/* Motion lab: an instrument, not a decoration. Measured values only. */
+.lab { background: var(--night); color: var(--cream); padding-block: clamp(2rem, 6vw, 4.5rem); }
+.lab__head { display: grid; gap: var(--s3); max-width: var(--measure); }
+.lab__head .kicker { color: var(--chai); }
+.lab__head h1 { font: 600 var(--t-hero)/1.02 var(--font-display); letter-spacing: -.025em; }
+.lab__head h1:focus { outline: none; }
+.lab__head p:not(.kicker) { color: var(--cream-2); font-size: var(--t-lg); line-height: 1.4; }
+
+.tag { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .65rem; border-radius: var(--r1); font: 650 var(--t-xs)/1.2 var(--font-num); letter-spacing: .03em; background: rgba(142, 156, 240, .16); color: var(--cream); }
+.tag::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--cobalt-soft); }
+.tag[data-kind="recorded"]::before { background: var(--ok-n); border-radius: 50%; }
+.tag[data-kind="recording"]::before { background: var(--alert-n); border-radius: 50%; }
+.tag[data-kind="unknown"]::before { background: transparent; border: 1.5px solid var(--cream-2); }
+
+.cmp { margin-top: var(--s7); }
+.cmp__input { display: grid; gap: var(--s3); }
+.trace svg { display: block; width: 100%; height: 96px; }
+.pair--lab { margin-top: var(--s4); }
+.spec--tall svg { height: 220px; }
+.cmp .pair__why { font-size: var(--t-lg); }
+
+.explore { margin-top: var(--s8); display: grid; gap: var(--s4); }
+.explore h2 { font: 600 var(--t-xl)/1.1 var(--font-display); }
+.explore__src { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.explore__src button { min-height: var(--tap); padding: 0 1.1rem; border-radius: var(--r-pill); border: 1.5px solid var(--cream-2); background: transparent; font-weight: 600; }
+.explore__src button[aria-pressed="true"] { background: var(--cream); color: var(--night); border-color: var(--cream); }
+.explore__src button:hover { border-color: var(--cream); }
+.explore__src [data-capture] { border-style: dashed; }
+@media (max-width: 480px) { .explore__src button { flex: 1 1 calc(50% - var(--s2)); padding: 0 .6rem; } }
+
+.instrument { background: var(--night-2); border: 1px solid rgba(142, 156, 240, .22); border-radius: var(--r3); padding: var(--s5) var(--s4); display: grid; gap: var(--s4); }
+.instrument__top { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; justify-content: space-between; }
+.instrument__kind { font-size: var(--t-xs); color: var(--cream-2); }
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); }
+.metrics div { display: grid; gap: 2px; }
+.metrics dt { font-size: var(--t-xs); color: var(--cream-2); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.metrics dd { font: 500 clamp(1.5rem, 1.1rem + 2vw, 2.4rem)/1 var(--font-num); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.metrics small { font: 500 var(--t-xs) var(--font-ui); letter-spacing: 0; color: var(--cream-2); }
+.spec--main svg { height: 260px; }
+.instrument__status { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between; min-height: var(--tap); }
+.instrument__status p { color: var(--cream-2); max-width: 60ch; }
+.btn-text--night { color: var(--chai); }
+.astext summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; color: var(--cream-2); }
+.astext table { border-collapse: collapse; font-size: var(--t-sm); margin-top: var(--s2); }
+.astext th, .astext td { text-align: left; padding: .3rem 1rem .3rem 0; border-bottom: 1px solid rgba(142, 156, 240, .2); }
+.astext td { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.astext p { color: var(--cream-2); font-size: var(--t-sm); }
+.lab__note { font-size: var(--t-sm); color: var(--cream-2); max-width: var(--measure); }
+
+.caution { margin-top: var(--s7); border-left: 4px solid var(--chai); padding: var(--s4) var(--s5); background: rgba(242, 169, 59, .08); border-radius: 0 var(--r2) var(--r2) 0; max-width: 52rem; }
+.caution p { color: var(--cream); }
+
+/* spectrum chart shared marks */
+.ch-band { fill: rgba(142, 156, 240, .14); }
+.ch-grid { stroke: rgba(142, 156, 240, .22); stroke-width: 1; }
+.ch-axis { stroke: rgba(197, 200, 224, .6); stroke-width: 1; }
+.ch-label { fill: var(--cream-2); font: 500 12px var(--font-num); }
+.ch-label--band { fill: var(--cobalt-soft); font-family: var(--font-ui); }
+.ch-bar { fill: var(--cobalt-soft); }
+.ch-bar--peak { fill: var(--ok-n); }
+.warn .ch-bar--peak { fill: var(--alert-n); }
+.ch-peak { fill: var(--cream); font: 650 12px var(--font-num); }
+.ch-trace { fill: none; stroke: var(--chai); stroke-width: 2; stroke-linejoin: round; }
+.ch-trace--rect { stroke: var(--alert-n); stroke-dasharray: 4 3; }
+.ch-zero { stroke: rgba(197, 200, 224, .35); stroke-dasharray: 2 4; }
+.ch-empty { fill: var(--cream-2); font: 500 14px var(--font-ui); }
