@@ -14,6 +14,9 @@
 <link rel="stylesheet" href="styles/site.css">
 <link rel="stylesheet" href="styles/app.css">
 <link rel="stylesheet" href="styles/lab.css">
+<link rel="stylesheet" href="styles/platform.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 </head>
 <body data-route="home">
 <a class="skip" href="#main" data-skip>Skip to content</a>
@@ -113,7 +116,8 @@
     <nav class="site-nav" aria-label="Main">
       <a href="#/rider">Demo</a>
       <a href="#/live">Live shift</a>
-      <a href="#/lab">Motion lab</a>
+      <a href="#/supervisor">Supervisor</a>
+      <a href="#/lab">Evidence lab</a>
       <a href="#limits">Limits</a>
     </nav>
   </div>
@@ -127,7 +131,7 @@
       <div class="hero__copy">
         <p class="flag flag--night"><span class="flag__dot" aria-hidden="true"></span>Winter Hacks 2026 prototype</p>
         <h1 id="hero-title" tabindex="-1">Cold morning.<br>Did your check-in arrive?</h1>
-        <p class="hero__lede">Parked between deliveries? Check in with one tap. If your phone goes offline, the server keeps the deadline. Your contact can open their link to see what arrived and what’s overdue.</p>
+        <p class="hero__lede">Riding through a Delhi winter morning? Check in with one tap. If your phone goes offline or dies, Kanpan’s server still keeps the deadline and alerts the contact you chose. Along the way it shows your zone’s cold conditions and, if you want, what your phone’s motion sensor sees.</p>
         <div class="cta-row">
           <a class="btn btn--primary" href="#/rider">Try a check-in</a>
           <a class="btn btn--ghost" href="#/live">Start a live shift</a>
@@ -186,7 +190,7 @@
       <header class="sect-head sect-head--night">
         <p class="kicker">02 · What the motion sensor is for</p>
         <h2 id="signal-title">Can a phone feel three knocks through gloves?</h2>
-        <p>Try the experimental motion detector while parked. It looks for three short impacts. Handling a phone can produce a similar pattern, so only the Check in button sends a check-in.</p>
+        <p>Gloves make small buttons hard. Knock three times on a parked phone and Kanpan asks you to confirm on a screen-sized button; handling a phone can make a similar pattern, so knocks alone never send. The same sensor feeds an experimental motion analysis in the evidence lab.</p>
       </header>
       <div class="pair" data-preview>
         <figure class="pair__item"><figcaption><span class="pair__name">Sum of axis power</span><span class="pair__peak" data-peak="axis">—</span></figcaption><div class="spec" data-spec="axis"></div></figure>
@@ -197,21 +201,71 @@
     </div>
   </section>
 
+  <section class="plat plat--cold" id="cold" aria-labelledby="cold-title">
+    <div class="wrap">
+      <header class="sect-head">
+        <p class="kicker">03 · Why winter</p>
+        <h2 id="cold-title">The same 45 minutes are not the same in every coat.</h2>
+        <p>Kanpan reads the weather for a zone you pick (no GPS), and shows the air temperature and the wind chill separately. A published cold-stress model (IREQ, after ISO/TR 11079) then estimates how much insulation your activity needs, from the clothing you choose. At 60% of the model’s exposure limit it suggests warming up. It is an estimate from a model, not a safe time.</p>
+      </header>
+      <div class="cols3">
+        <div><h3>Measured</h3><ul><li>Temperature, wind and humidity from Open-Meteo, with the observation time</li><li>Stale or missing weather is shown as stale or missing</li></ul></div>
+        <div><h3>Self-reported</h3><ul><li>Clothing: light, regular or heavy winter, or your own clo value</li><li>Activity: waiting, riding, walking, carrying</li><li>“OK / Cold / Very cold” with a check-in</li></ul></div>
+        <div><h3>Experimental</h3><ul><li>The exposure estimate, which has not been validated for riders</li><li>Motion patterns from the phone, which can only suggest a check-in</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="plat plat--alert" id="alerts" aria-labelledby="alerts-title">
+    <div class="wrap">
+      <header class="sect-head sect-head--night">
+        <p class="kicker">04 · When nobody checks in</p>
+        <h2 id="alerts-title">The phone can be dead. The deadline isn’t on the phone.</h2>
+      </header>
+      <ol class="flow">
+        <li><strong>Deadline</strong> Each check-in sets the next deadline on the server, with its own timer.</li>
+        <li><strong>Missed</strong> If nothing arrives in time, the timer records it once, marked with what recorded it.</li>
+        <li><strong>Alert</strong> Contacts who switched alerts on get a push or email alert. Kanpan records whether the provider accepted it.</li>
+        <li><strong>Acknowledge</strong> The contact presses “I’ve seen this”. If nobody does within 3 minutes, an optional second contact is alerted.</li>
+        <li><strong>Late check-in</strong> It shows next to the missed deadline, which never disappears.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="plat" id="aws" aria-labelledby="aws-title">
+    <div class="wrap">
+      <header class="sect-head">
+        <p class="kicker">05 · How it’s built</p>
+        <h2 id="aws-title">Small, serverless, and honest about what ran.</h2>
+      </header>
+      <div class="arch" role="img" aria-label="Phone sends check-ins to API Gateway and Lambda, which store them in DynamoDB and set EventBridge Scheduler timers. When a timer fires, a worker Lambda records the missed deadline and sends alerts through Web Push or Amazon SNS email.">
+        <span>Phone (PWA)</span><i aria-hidden="true">→</i><span>API Gateway → Lambda</span><i aria-hidden="true">→</i><span>DynamoDB<br><small>conditional writes</small></span>
+        <span class="arch__down">EventBridge Scheduler<br><small>one timer per deadline</small></span><i aria-hidden="true">→</i><span>Worker Lambda</span><i aria-hidden="true">→</i><span>Web Push · SNS email</span>
+      </div>
+      <div class="cols3">
+        <div><h3>Tested here</h3><ul><li>157 automated tests on a laptop, against in-memory and mocked AWS adapters</li><li>AWS SAM template validated and built</li></ul></div>
+        <div><h3>Measured on synthetic data</h3><ul><li>Knock detector v2: 300 of 400 held-out synthetic triples</li><li>Spectral analysis: about 1 ms per 4 s window</li></ul></div>
+        <div><h3>Not yet</h3><ul><li>No AWS deployment, so no AWS evidence</li><li>No real-phone or human measurements</li></ul></div>
+      </div>
+      <p class="install">Run it yourself: <code>cd backend &amp;&amp; npm ci &amp;&amp; node local/server.mjs</code>, then open <code>http://127.0.0.1:8787</code>. On a phone, use “Add to Home Screen” to install. <a href="https://github.com/pm2m1/kanpan">Source on GitHub</a>.</p>
+    </div>
+  </section>
+
   <section class="limits" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
       <header class="sect-head">
-        <p class="kicker">03 · Limits and privacy</p>
+        <p class="kicker">06 · Limits and privacy</p>
         <h2 id="limits-title" tabindex="-1">What Kanpan knows, and what it never claims.</h2>
       </header>
       <div class="cols3">
         <div><h3>Your contact sees</h3><ul><li>When a check-in reached Kanpan</li><li>That a deadline passed with nothing received</li><li>When a late check-in arrived, next to the missed deadline</li></ul></div>
-        <div><h3>Data and access</h3><ul><li>Motion, which is analysed in the tab and never sent</li><li>No location, contacts list or phone number</li><li>Live shifts store names, times and check-in keys on the server. Access expires after 16 hours. Server deletion happens later.</li></ul></div>
-        <div><h3>Never claimed</h3><ul><li>That anyone is safe, unsafe, cold or shivering</li><li>Why a check-in is missing</li><li>Whether a phone has signal right now</li></ul></div>
+        <div><h3>Data and access</h3><ul><li>Raw motion never leaves the phone. Band-power summaries are sent only if the rider switches them on.</li><li>No GPS, contacts list or phone number. A weather zone is chosen by hand.</li><li>Live shifts store names, times, the chosen zone, clothing and activity. Access expires after 16 hours. A day after that the shift is marked for deletion, and the database removes it, usually within a few days.</li><li>An email address is kept only if a contact asks for email alerts, and is removed when the shift ends or they unsubscribe.</li><li>If a rider joins a team, a summary of the shift (counts, zone, clothing, how they felt) is kept for the team's chosen period, at most 90 days.</li></ul></div>
+        <div><h3>Never claimed</h3><ul><li>That anyone is safe, unsafe, cold, ill or shivering</li><li>Why a check-in or a phone signal is missing</li><li>That an alert reached a person: only that a provider accepted it</li><li>That a cold-stress estimate is a safe working time</li></ul></div>
       </div>
       <aside class="alt">
         <h3>Why not an alarm, or WhatsApp?</h3>
         <p>An alarm reminds you, but nobody else hears if you miss it. A WhatsApp message only goes out when you send it, and your contact has to notice that nothing came. Live location shares far more than a time. Kanpan keeps the deadline <em>off</em> the phone: if nothing arrives in time, Kanpan’s server records it, even when the phone is dead or offline. You see whether your check-in actually arrived. WhatsApp is still how you send your contact the link.</p>
-        <p class="alt__note">The local server uses in-memory timers. The AWS deployment template uses API Gateway, Lambda, DynamoDB and EventBridge Scheduler. Contacts must open their link to check for updates. Browser alerts depend on permission and device support. No background push, SMS or calls.</p>
+        <p class="alt__note">The local server uses in-memory timers and a local alert sink that sends nothing. The AWS template adds EventBridge Scheduler timers, Web Push and email alerts through Amazon SNS. Push alerts need the contact’s permission and browser support (on iPhone, Kanpan must be added to the Home Screen). No SMS or calls. This version has not been deployed to AWS yet.</p>
       </aside>
     </div>
   </section>
@@ -311,7 +365,14 @@
         <p class="lede">Share a private link with your contact. It shows both names, check-in times and missed deadlines.</p>
         <form class="lform" data-l-form novalidate>
           <label>Your name <span class="muted">(what your contact sees)</span><input name="rider" maxlength="24" autocomplete="given-name" placeholder="e.g. Arjun"></label>
+          <label>Language · भाषा
+            <select name="lang" data-s-lang>
+              <option value="en">English</option>
+              <option value="hi" lang="hi">हिन्दी</option>
+            </select>
+          </label>
           <label>Your contact’s name<input name="contact" maxlength="24" autocomplete="off" placeholder="e.g. Meera"></label>
+          <label>Second contact <span class="muted">(optional, alerted if the first doesn’t respond)</span><input name="contact2" maxlength="24" autocomplete="off" placeholder="e.g. Ravi"></label>
           <label>Check in every
             <select name="interval">
               <option value="2">2 min (for trying it out)</option>
@@ -321,9 +382,41 @@
               <option value="60">60 min</option>
             </select>
           </label>
+          <fieldset class="lform__group">
+            <legend>Cold conditions <span class="muted">(optional)</span></legend>
+            <label>Weather zone
+              <select name="zone" data-s-zones><option value="">Don’t use weather</option></select>
+            </label>
+            <label>What are you wearing?
+              <select name="clothing">
+                <option value="">Not set</option>
+                <option value="light">Light (shirt, sweater, trousers) · 1.0 clo</option>
+                <option value="regular" selected>Regular winter (jacket, sweater) · 1.8 clo</option>
+                <option value="heavy">Heavy winter (padded jacket, layers) · 2.6 clo</option>
+              </select>
+            </label>
+            <details class="lform__more"><summary>Edit the insulation value</summary>
+              <label>Clothing insulation, clo <span class="muted">(0.3–4.5; overrides the choice above)</span><input name="clo" type="number" min="0.3" max="4.5" step="0.1" inputmode="decimal"></label>
+            </details>
+            <label>Mostly doing
+              <select name="activity">
+                <option value="riding" selected>Riding a two-wheeler</option>
+                <option value="resting">Waiting / sitting</option>
+                <option value="walking">Walking with a load</option>
+                <option value="heavy">Carrying / climbing stairs</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" name="shareMotion"> <span>Share motion summaries (experimental). The phone sends band powers every 10 s while the page is open, never raw motion.</span></label>
+          </fieldset>
+          <details class="lform__more">
+            <summary>Join a team <span class="muted">(only if your supervisor gave you a code)</span></summary>
+            <label>Team id<input name="teamId" autocomplete="off" spellcheck="false"></label>
+            <label>Join code<input name="teamCode" autocomplete="off" spellcheck="false"></label>
+            <label class="check"><input type="checkbox" name="shareWithTeam"> <span>Share this shift’s check-in status with my team’s supervisor.</span></label>
+          </details>
           <dl class="share">
-            <div><dt>Kept by Kanpan</dt><dd>Names, check-in times, missed deadlines. Access expires after 16 hours. Deletion happens later.</dd></div>
-            <div><dt>Never collected</dt><dd>Location, motion, phone number, contacts</dd></div>
+            <div><dt>Kept by Kanpan</dt><dd>Names, check-in times, missed deadlines, and what you choose above: zone, clothing, activity, how you say you feel. Motion summaries only if you switch them on. Access expires after 16 hours. A day after that the shift is marked for deletion, and the database removes it, usually within a few days. If you join a team, a shift summary is kept for the team's chosen period, at most 90 days.</dd></div>
+            <div><dt>Never collected</dt><dd>Your location, raw motion, phone number, contacts</dd></div>
           </dl>
           <p class="parked">Only check in while parked.</p>
           <button class="btn-big" type="submit" data-l-act="start">Start shift</button>
@@ -334,37 +427,103 @@
       <section class="rider__session" data-l-when="session" aria-labelledby="live-h" hidden>
         <h1 id="live-h" class="sr-only" tabindex="-1">Live check-in</h1>
         <p data-l-warning role="alert" hidden></p>
-        <div class="glance" data-l-glance role="status" aria-live="polite">
-          <svg class="glance__ico" aria-hidden="true"><use href="#i-received"/></svg>
-          <div><p class="glance__head" data-l-head>—</p><p class="glance__detail" data-l-detail></p></div>
-        </div>
-        <dl class="facts">
-          <div class="facts__due"><dt>Next check-in due</dt><dd><span class="num" data-l-due>—</span> <span data-l-in></span></dd></div>
-          <div><dt>Last received</dt><dd class="num" data-l-last>—</dd></div>
-          <div><dt>Contact</dt><dd data-l-contact>—</dd></div>
-          <div><dt>This phone</dt><dd data-l-net>online</dd></div>
-        </dl>
-        <div class="thumb">
-          <p class="parked">Only check in while parked.</p>
-          <button class="btn-big" type="button" data-l-act="tap">Check in</button>
-          <p class="thumb__note" data-l-note aria-live="polite"></p>
-        </div>
-        <div class="extras">
-          <details class="sharebox" data-l-sharebox>
-            <summary>Send your contact the link</summary>
-            <p>Send it once, by WhatsApp or SMS. Anyone with this link can see shift names and history until 16 hours after the shift started, including after you end it.</p>
-            <div class="sharebox__row"><input class="sharebox__link" data-l-link readonly aria-label="Contact link"><button type="button" class="chip" data-l-copy>Copy</button><button type="button" class="chip" data-l-share hidden>Share…</button></div>
-          </details>
-          <div class="glove" data-glove data-gstate="off">
-            <label class="glove__toggle"><input type="checkbox" data-glove-toggle> <span><strong>Glove preview</strong> · try three knocks while parked. Only the Check in button sends.</span></label>
-            <div class="glove__live" aria-live="polite">
-              <span class="glove__dots" data-glove-dots data-count="0" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span data-glove-status>Off. Works while this page is open and the phone is still.</span>
+        <div class="rgrid">
+          <!-- Primary column: what the rider needs at a glance and the one action. -->
+          <div class="rgrid__main">
+            <div class="glance" data-l-glance role="status" aria-live="polite">
+              <svg class="glance__ico" aria-hidden="true"><use href="#i-received"/></svg>
+              <div><p class="glance__head" data-l-head>—</p><p class="glance__detail" data-l-detail></p></div>
             </div>
+            <div class="clock" data-l-clock data-kind="open">
+              <p class="clock__label" data-l-clock-label data-i18n="clockDue">Next check-in due</p>
+              <p class="clock__row"><span class="clock__big num" data-l-in>—</span><span class="clock__at"><span data-l-clock-at data-i18n="clockAt">due at</span> <span class="num" data-l-due>—</span></span></p>
+            </div>
+            <dl class="facts facts--three">
+              <div><dt data-i18n="lastL">Last confirmed receipt</dt><dd class="num" data-l-last>—</dd></div>
+              <div><dt data-i18n="elapsedL">On shift for</dt><dd class="num" data-s-elapsed>—</dd></div>
+              <div><dt data-i18n="phoneL">This phone</dt><dd data-l-net>online</dd></div>
+            </dl>
+            <div class="thumb">
+              <p class="parked" data-i18n="parked">Only check in while parked.</p>
+              <div class="feel" role="group" aria-labelledby="feel-h">
+                <span id="feel-h" class="feel__h" data-i18n="feelQ">How cold do you feel? <span class="muted">(optional, sent with your check-in)</span></span>
+                <button type="button" class="chip" data-feel="ok" aria-pressed="false" data-i18n="feelOk">OK</button>
+                <button type="button" class="chip" data-feel="cold" aria-pressed="false" data-i18n="feelCold">Cold</button>
+                <button type="button" class="chip" data-feel="very_cold" aria-pressed="false" data-i18n="feelVeryCold">Very cold</button>
+              </div>
+              <button class="btn-big" type="button" data-l-act="tap">Check in</button>
+              <p class="thumb__note" data-l-note aria-live="polite"></p>
+            </div>
+            <div class="glove" data-glove data-gstate="off">
+              <label class="glove__toggle"><input type="checkbox" data-glove-toggle> <span><strong>Glove mode</strong> · knock three times while parked. Kanpan then asks you to confirm on a full-screen button; knocks alone never send.</span></label>
+              <div class="glove__live" aria-live="polite">
+                <span class="glove__dots" data-glove-dots data-count="0" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span data-glove-status>Off. Works while this page is open and the phone is still.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Secondary column: the winter context, contacts and history. -->
+          <div class="rgrid__side">
+            <section class="card card--env" aria-labelledby="env-h" data-s-env>
+              <h2 id="env-h" class="cardh" data-i18n="envH">Cold on this shift</h2>
+              <div data-s-env-body><p class="muted">Loading…</p></div>
+            </section>
+            <section class="card card--contacts" aria-labelledby="ct-h">
+              <h2 id="ct-h" class="cardh" data-i18n="contactsH">Your contacts and alerts</h2>
+              <div data-s-contacts><p class="muted">Loading…</p></div>
+            </section>
+            <section class="card card--recent" aria-labelledby="recent-h">
+              <h2 id="recent-h" class="cardh" data-i18n="recentH">Recent on this shift</h2>
+              <ol class="ctl ctl--mini" data-s-recent></ol>
+            </section>
+            <details class="card card--way" data-s-way hidden>
+              <summary class="cardh" data-i18n="wayH">Warm places near your zone</summary>
+              <div data-s-way-body></div>
+            </details>
+            <section class="dims" aria-labelledby="dims-h">
+              <h2 id="dims-h" class="cardh" data-i18n="dimsH">What Kanpan knows right now</h2>
+              <ul class="dims__list" data-s-dims></ul>
+            </section>
+            <details class="card card--sensor">
+              <summary class="cardh"><span data-i18n="sensorH">Phone motion (experimental)</span></summary>
+              <p class="muted" data-i18n="sensorNote">Optional. Uses this phone’s motion sensor only while this page is open and the screen is on. It can only suggest a check-in; it never sends one.</p>
+              <div class="card__row"><button type="button" class="chip" data-s-sensor-toggle aria-pressed="false" data-i18n="sensorStart">Start motion sensing</button><button type="button" class="chip" data-s-pocket data-i18n="pocketOpen">Pocket Guard</button></div>
+              <dl class="minis" data-s-sensor-stats></dl>
+              <p data-s-sensor-status role="status" aria-live="polite"></p>
+            </details>
+            <details class="sharebox" data-l-sharebox>
+              <summary>Send your contact the link</summary>
+              <p>Send it once, by WhatsApp or SMS. Anyone with this link can see shift names and history until 16 hours after the shift started, including after you end it.</p>
+              <div class="sharebox__row"><input class="sharebox__link" data-l-link readonly aria-label="Contact link"><button type="button" class="chip" data-l-copy>Copy</button><button type="button" class="chip" data-l-share hidden>Share…</button></div>
+              <div class="sharebox__row" data-l-link2-row hidden><input class="sharebox__link" data-l-link2 readonly aria-label="Second contact link"><button type="button" class="chip" data-l-copy2>Copy 2nd</button></div>
+              <p class="muted">Each contact can switch on alerts from their own link. You can switch a link off at any time: <button type="button" class="btn-text" data-s-revoke="contact">turn off first link</button> · <button type="button" class="btn-text" data-s-revoke="contact2">turn off second link</button></p>
+            </details>
           </div>
         </div>
         <div class="thumb__row"><span class="muted">Live shift</span><button type="button" class="btn-text" data-l-act="end">End shift</button></div>
       </section>
+      <section class="card card--summary" data-s-summary hidden aria-labelledby="sum-h">
+        <h2 id="sum-h" class="cardh">Last shift</h2>
+        <div data-s-summary-body></div>
+      </section>
+    </div>
+
+    <div class="pocket" data-pocket hidden role="dialog" aria-modal="true" aria-labelledby="pocket-h">
+      <h2 id="pocket-h" class="sr-only">Pocket Guard</h2>
+      <p class="pocket__state" data-pocket-state role="status" aria-live="polite">Monitoring</p>
+      <p class="pocket__detail" data-pocket-detail></p>
+      <p class="pocket__due" data-pocket-due></p>
+      <p class="pocket__warn" data-pocket-warn></p>
+      <button type="button" class="pocket__exit" data-pocket-exit aria-describedby="pocket-exit-hint">Hold to exit</button>
+      <p id="pocket-exit-hint" class="pocket__hint">Press and hold for 2 seconds. Touches elsewhere are ignored.</p>
+    </div>
+    <div class="gconfirm" data-gconfirm hidden role="alertdialog" aria-modal="true" aria-labelledby="gconfirm-h" aria-describedby="gconfirm-d">
+      <h2 id="gconfirm-h" data-i18n="gconfirmH">Send a check-in?</h2>
+      <p id="gconfirm-d" data-gconfirm-d>Three knocks heard. Nothing has been sent.</p>
+      <button type="button" class="gconfirm__yes" data-gconfirm-yes data-i18n="gconfirmYes">Yes, send check-in</button>
+      <button type="button" class="gconfirm__no" data-gconfirm-no data-i18n="gconfirmNo">No, cancel</button>
+      <p class="gconfirm__timer" data-gconfirm-timer></p>
     </div>
 
     <!-- ============ LIVE: contact on their own device ============ -->
@@ -373,20 +532,51 @@
         <p class="who">Trusted contact · live</p>
         <h1 id="watch-h" tabindex="-1" class="contact__title" data-w-title>Shared check-ins</h1>
         <p class="cnote" data-w-noapi hidden>This copy of Kanpan isn’t connected to a deadline service, so it can’t show live check-ins.</p>
-        <div class="cstatus" data-w-status role="status" aria-live="polite">
-          <svg class="cstatus__ico" aria-hidden="true"><use href="#i-waiting"/></svg>
-          <div><p class="cstatus__head" data-w-head>Loading…</p><p class="cstatus__detail" data-w-detail></p></div>
+        <div class="cgrid">
+          <div class="cgrid__main">
+            <div class="cstatus" data-w-status role="status" aria-live="polite">
+              <svg class="cstatus__ico" aria-hidden="true"><use href="#i-waiting"/></svg>
+              <div><p class="cstatus__head" data-w-head>Loading…</p><p class="cstatus__detail" data-w-detail></p></div>
+            </div>
+            <p class="cclock" data-w-clock hidden><span class="cclock__l">Overdue for</span> <span class="cclock__v num" data-w-clock-v>0:00</span></p>
+            <p class="fresh" data-w-fresh data-stale="false"></p>
+            <dl class="cfacts">
+              <div><dt>Agreed deadline</dt><dd class="num" data-w-due>—</dd></div>
+              <div><dt>Latest receipt</dt><dd class="num" data-w-latest>—</dd></div>
+              <div><dt><span data-w-rider>The rider</span>’s phone</dt><dd>Unknown <span class="muted">Kanpan can’t see it</span></dd></div>
+            </dl>
+            <div class="ack" data-w-ack hidden>
+              <p class="ack__lead" data-w-ack-text></p>
+              <p class="ack__count" data-w-ack-count hidden></p>
+              <button type="button" class="btn-big btn-big--ink" data-w-ack-btn>I’ve seen this</button>
+              <p class="muted" data-w-ack-explain>Pressing this tells Kanpan, and later the rider, that you saw the alert. It does not mean anyone is fine, and Kanpan keeps watching the next deadline.</p>
+            </div>
+            <p class="cnote">Kanpan reports only what reached it. It can’t tell why a check-in is missing, or how anyone is. Follow what you two agreed. In an emergency, call 112. You can stop following this shift by closing the page; the rider can switch your link off.</p>
+          </div>
+          <div class="cgrid__side">
+            <section class="creach" aria-labelledby="reach-h">
+              <h2 id="reach-h" class="ctl-title">Who Kanpan can alert</h2>
+              <div data-w-reach><p class="muted">Loading…</p></div>
+            </section>
+            <section class="alerts" aria-labelledby="alerts-h">
+              <h2 id="alerts-h" class="ctl-title">Alerts when a check-in is missed</h2>
+              <p class="muted" data-w-alerts-status>Off. Kanpan sends no SMS or calls.</p>
+              <label class="check"><input type="checkbox" data-w-consent> <span>I agree to receive alerts about this shift. I can switch them off here at any time; they stop when the shift ends.</span></label>
+              <div class="card__row">
+                <button type="button" class="chip" data-w-sub="webpush" hidden>Alerts on this device</button>
+                <button type="button" class="chip" data-w-sub="email" hidden>Email alerts</button>
+                <button type="button" class="chip" data-w-sub="local" hidden>Local test alerts</button>
+              </div>
+              <form class="emailrow" data-w-email-form hidden><label>Email<input type="email" name="email" autocomplete="email" required></label><button class="chip" type="submit">Send confirmation</button></form>
+              <ul class="subs" data-w-subs></ul>
+              <p class="muted">“Handed to the push service” means it was accepted for delivery. Kanpan can’t see whether a phone showed it or anyone read it.</p>
+            </section>
+            <div class="notify"><button type="button" class="chip" data-w-notify hidden>Show alerts while this page is open</button><p class="muted" data-w-notify-note>Without switching on alerts above, you are alerted only while this page is open.</p></div>
+            <dl class="cfacts cfacts--extra" data-w-extra></dl>
+            <h2 class="ctl-title">This shift <span class="muted">newest first</span></h2>
+            <ol class="ctl ctl--newest" data-w-events></ol>
+          </div>
         </div>
-        <p class="fresh" data-w-fresh data-stale="false"></p>
-        <dl class="cfacts">
-          <div><dt>Agreed deadline</dt><dd class="num" data-w-due>—</dd></div>
-          <div><dt>Latest receipt</dt><dd class="num" data-w-latest>—</dd></div>
-          <div><dt><span data-w-rider>The rider</span>’s phone</dt><dd>Unknown <span class="muted">Kanpan can’t see it</span></dd></div>
-        </dl>
-        <div class="notify"><button type="button" class="chip" data-w-notify hidden>Alert me on this device</button><p class="muted" data-w-notify-note>Kanpan sends no SMS or calls. Keep this page open to be alerted on this device.</p></div>
-        <p class="cnote">Kanpan reports only what reached it. It can’t tell why a check-in is missing, or how anyone is. Follow what you two agreed. In an emergency, call 112.</p>
-        <h2 class="ctl-title">This shift <span class="muted">newest first</span></h2>
-        <ol class="ctl ctl--newest" data-w-events></ol>
       </section>
     </div>
 
@@ -405,6 +595,36 @@
         </div>
       </div>
     </aside>
+  </div>
+</div>
+
+<!-- ============ SUPERVISOR ============ -->
+<div data-view="supervisor" class="sup" hidden>
+  <div class="wrap">
+    <header class="sup__head">
+      <p class="kicker kicker--ink">Supervisor · team view</p>
+      <h1 tabindex="-1">Your team’s shifts</h1>
+      <p class="muted">Only riders who entered your join code and agreed to share appear here. You see check-in status, not location, contacts or raw sensor data.</p>
+    </header>
+    <p class="cnote" data-sup-noapi hidden>This copy of Kanpan isn’t connected to a Kanpan service.</p>
+    <form class="lform lform--paper" data-sup-open>
+      <label>Team id<input name="team" autocomplete="off" spellcheck="false" required></label>
+      <label>Supervisor token<input name="token" type="password" autocomplete="off" required></label>
+      <button class="chip" type="submit">Open team</button>
+      <button class="chip" type="button" data-sup-create>Create a new team</button>
+    </form>
+    <div class="sup__created" data-sup-created hidden></div>
+    <div data-sup-body hidden>
+      <dl class="sup__counts" data-sup-counts></dl>
+      <p class="fresh" data-sup-fresh></p>
+      <div class="sup__grid" data-sup-workers></div>
+      <section aria-labelledby="sup-an-h">
+        <h2 id="sup-an-h">Weekly summary <span class="muted">(aggregated; small groups hidden)</span></h2>
+        <div class="tablewrap"><table class="sup__table" data-sup-table></table></div>
+        <button type="button" class="chip" data-sup-csv>Download CSV</button>
+        <ul class="muted" data-sup-notes></ul>
+      </section>
+    </div>
   </div>
 </div>
 
@@ -465,7 +685,7 @@
     <section class="gloves" aria-labelledby="gloves-h">
       <p class="kicker">Glove mode · knock detector</p>
       <h2 id="gloves-h">Try three knocks.</h2>
-      <p class="gloves__lede">Each axis is high-pass filtered at 4 Hz and their powers are added. A knock must stand out against the last 1.5 s of background, about 15 dB above it. That’s an adaptive threshold, like a radar’s constant-false-alarm-rate detector. The detector tries to reject sustained movement. It cannot tell whether you are riding.</p>
+      <p class="gloves__lede">Each axis is high-pass filtered (10 Hz for the knock energy, 4 Hz for the background) and their powers are added. A knock must stand out against the last 1.5 s of background. That’s an adaptive threshold, like a radar’s constant-false-alarm-rate detector. The detector tries to reject sustained movement. It cannot tell whether you are riding.</p>
       <div class="explore__src" role="group" aria-label="Knock scene">
         <button type="button" data-kscene="knocks3" aria-pressed="false">3 knocks</button>
         <button type="button" data-kscene="knocks4" aria-pressed="false">4 knocks</button>
@@ -487,11 +707,76 @@
         <div class="spec spec--main" data-k-chart></div>
         <p data-k-status role="status" aria-live="polite" class="gloves__status"></p>
       </div>
-      <p class="lab__note">Synthetic scenes come from a seeded sensor model (<code>web/knock-sim.js</code>). It detected one pattern in 127 of 200 held-out synthetic triples. The handling test also produced two false patterns in 40 minutes. The preview never sends a check-in. Real phones have not been measured yet. The method and numbers are in <code>docs/SIGNAL.md</code>.</p>
+      <p class="lab__note">Synthetic scenes come from a seeded sensor model (<code>web/knock-sim.js</code>). Version 2 of the detector found one pattern in 300 of 400 fresh held-out synthetic triples (version 1: 254 of 400), with 0 false patterns in 40 minutes of synthetic handling and 3 in 40 minutes of synthetic screen tapping. A pattern only opens a confirmation; it never sends a check-in. Real phones have not been measured yet. Method and numbers: <code>docs/SIGNAL.md</code>.</p>
+    </section>
+
+    <section class="diag" aria-labelledby="diag-h">
+      <p class="kicker">Evidence lab · full pipeline</p>
+      <h2 id="diag-h">From raw samples to an experimental decision.</h2>
+      <p class="gloves__lede">Resampled to 50 Hz with an anti-aliasing filter, 4 s Hann windows every 2 s, per-axis power spectra added: P<sub>total</sub>(f) = P<sub>x</sub>(f) + P<sub>y</sub>(f) + P<sub>z</sub>(f). Bands are hypotheses: gait 1–3 Hz, candidate tremor 4–12 Hz, vehicle 15–22 Hz.</p>
+      <div class="explore__src" role="group" aria-label="Diagnostic source">
+        <button type="button" data-dsrc="tremorAfterStill" aria-pressed="false">Synthetic: still, then 7 Hz repetition</button>
+        <button type="button" data-dsrc="walking" aria-pressed="false">Synthetic: walking</button>
+        <button type="button" data-dsrc="vehicle" aria-pressed="false">Synthetic: vehicle vibration</button>
+        <button type="button" data-dsrc="handling" aria-pressed="false">Synthetic: handling</button>
+        <button type="button" data-dsrc="phone" aria-pressed="false">This phone (live)</button>
+        <label class="chip chip--file">Replay a trace <input type="file" accept="application/json,.json" data-dfile hidden></label>
+      </div>
+      <div class="instrument">
+        <div class="instrument__top"><p class="tag" data-dtag>Choose a source</p><p class="instrument__kind" data-dclock></p></div>
+        <!-- First: what the detector is looking at and what it concluded, in words. -->
+        <dl class="dsum" data-dsum>
+          <div><dt>Signal source</dt><dd data-dsum-src>None chosen</dd></div>
+          <div><dt>Signal quality</dt><dd data-dsum-quality>—</dd></div>
+          <div><dt>Calibration</dt><dd data-dsum-cal>—</dd></div>
+          <div><dt>Decision</dt><dd data-dsum-decision>—</dd></div>
+        </dl>
+        <p class="dsum__obs" data-dsum-obs></p>
+        <div class="decision" data-ddecision role="status" aria-live="polite"></div>
+        <!-- Then, on request: every intermediate step. -->
+        <details class="ddetail" data-ddetail>
+          <summary>Show the signal: raw axes, timing, spectrum, features and maths</summary>
+          <dl class="metrics metrics--wide" data-dmetrics></dl>
+          <figure class="dfig"><figcaption>Raw x, y, z (last 8 s, gravity included)</figcaption><canvas class="dcanvas" data-draw height="160" aria-describedby="dtext"></canvas></figure>
+          <figure class="dfig"><figcaption>Sample interval histogram (jitter) before resampling to the 50 Hz grid</figcaption><canvas class="dcanvas" data-djit height="90" aria-describedby="dtext"></canvas></figure>
+          <figure class="dfig"><figcaption>Latest window: power spectrum P<sub>total</sub>(f), 0–25 Hz, log scale</figcaption><canvas class="dcanvas" data-dpsd height="140" aria-describedby="dtext"></canvas></figure>
+          <figure class="dfig"><figcaption>Spectrogram, 0–25 Hz (one column per 2 s window; brighter = more power)</figcaption><canvas class="dcanvas" data-dspec height="180" aria-describedby="dtext"></canvas></figure>
+          <figure class="dfig"><figcaption>Latest window: relative power by band</figcaption><div data-dbands class="dbands"></div></figure>
+          <figure class="dfig"><figcaption>Persistence and hysteresis over the last 30 s</figcaption><div data-dpersist class="dpersist"></div></figure>
+          <details class="astext" open><summary>Readings as text</summary><div id="dtext" data-dtext></div></details>
+          <details class="astext"><summary>How each number is computed</summary><div class="dmath">
+            <p>Samples arrive at the phone’s own uneven rate. They are linearly interpolated onto a grid 4× finer than the analysis grid, low-passed with a zero-phase windowed-sinc (Blackman) filter below the new Nyquist, and decimated to 50 Hz when the stream supports it. This cannot undo aliasing inside the phone’s own sensor. Windows are 4 s long, every 2 s. Each axis is linearly detrended (removing gravity and slow tilt) and Hann-windowed; P<sub>total</sub>(f) = P<sub>x</sub>(f) + P<sub>y</sub>(f) + P<sub>z</sub>(f). Adding per-axis power, instead of taking the vector’s length first, is what keeps a 3 Hz input at 3 Hz.</p>
+            <p>Band power is P<sub>total</sub> summed over the band. R<sub>shiver</sub> = P<sub>4–12</sub>/P<sub>total</sub>; R<sub>gait</sub> = P<sub>4–12</sub>/P<sub>1–3</sub>. The peak is searched in 0.5–20 Hz and refined by parabolic interpolation. Prominence is the peak over the median of that band, in dB. Sharpness Q = peak frequency / half-power bandwidth. Spectral entropy is −Σ p log p / log N over the same band (0 = a single line, 1 = flat).</p>
+            <p>A window is a candidate only if every criterion holds, including being ≥ 10 dB above a noise floor learned from still windows. The state becomes “possible repetitive tremor” only after 20 s of candidates in 30 s with 80 % usable coverage, and leaves it only after 60 s without one. No probability is computed.</p>
+          </div></details>
+        </details>
+      </div>
+    </section>
+
+    <section class="rec" aria-labelledby="rec-h">
+      <p class="kicker">Validation toolkit · recording</p>
+      <h2 id="rec-h">Record a labelled trace.</h2>
+      <p class="gloves__lede">For the experiments in <code>docs/EXPERIMENT_PROTOCOL.md</code>. Recording stays on this device until you export it. Never record while riding, and never get cold on purpose.</p>
+      <form class="lform lform--night" data-rec-form>
+        <label class="check"><input type="checkbox" name="consent" required> <span>I have read the information sheet and agree to record motion from this phone. I can stop and delete at any time.</span></label>
+        <label>Participant pseudonym <span class="muted">(e.g. P01; never a real name)</span><input name="pid" pattern="[A-Za-z0-9_-]{1,12}" required></label>
+        <label>Condition
+          <select name="condition">
+            <option>stationary_phone</option><option>stationary_person</option><option>walking</option><option>stairs</option><option>handling</option><option>screen_interaction</option><option>pocket</option><option>parked_vehicle_engine_on</option><option>vehicle_passenger</option><option>knocks_2</option><option>knocks_3</option><option>knocks_4</option><option>knocks_light</option><option>knocks_firm</option><option>knocks_gloved</option><option>connectivity_interruption</option>
+          </select>
+        </label>
+        <label>Seconds<input name="seconds" type="number" min="5" max="120" value="30"></label>
+        <label>Notes <span class="muted">(no personal details)</span><input name="notes" maxlength="120"></label>
+        <button class="chip" type="submit" data-rec-start>Start recording</button>
+        <button class="chip" type="button" data-rec-stop hidden>Stop</button>
+      </form>
+      <p data-rec-status role="status" aria-live="polite"></p>
+      <ul class="rec__list" data-rec-list></ul>
+      <div class="card__row"><button type="button" class="chip" data-rec-export>Export all (JSON + manifest)</button><button type="button" class="chip" data-rec-csv>Export latest as CSV</button><button type="button" class="chip chip--quiet" data-rec-clear>Delete all recordings</button></div>
     </section>
 
     <aside class="caution">
-      <p><strong>Experimental signal processing only.</strong> A spectral peak cannot say what moved the phone, or whether someone is cold or safe. Kanpan does not detect shivering or diagnose anything. Its only motion feature is hearing a deliberate knock. Test indoors, while still. Never induce cold exposure, and never use this while riding.</p>
+      <p><strong>Experimental signal processing only.</strong> A spectral peak cannot say what moved the phone, or whether someone is cold or safe. Kanpan does not detect shivering or diagnose anything. A persistent motion pattern may only suggest that the rider checks in; it never sends a check-in, never says anyone is fine, and never raises an alarm. Test indoors, while still. Never induce cold exposure, and never use this while riding.</p>
     </aside>
   </div>
 </div>
@@ -505,12 +790,12 @@
       <div class="cta-row"><a class="btn btn--ink" href="#/rider">Try the demo</a><a class="btn btn--line" href="#/live">Start a live shift</a></div>
     </div>
     <nav class="dawn__nav" aria-label="Footer">
-      <div><h2>Try it</h2><a href="#/rider">Demo: rider</a><a href="#/contact">Demo: contact</a><a href="#/live">Live shift</a><a href="#/lab">Motion lab</a></div>
+      <div><h2>Try it</h2><a href="#/rider">Demo: rider</a><a href="#/contact">Demo: contact</a><a href="#/live">Live shift</a><a href="#/supervisor">Supervisor</a><a href="#/lab">Evidence lab</a></div>
       <div><h2>Project</h2><a href="https://github.com/pm2m1/kanpan">Source on GitHub</a><a href="https://github.com/pm2m1/kanpan#readme">README and run steps</a><a href="#limits">Limits and privacy</a></div>
     </nav>
   </div>
   <svg class="scene scene--dawn" aria-hidden="true" focusable="false"><use href="#street" width="100%" height="100%"/></svg>
-  <p class="dawn__fine wrap">Winter Hacks 2026 prototype. Not a safety device, and not a substitute for emergency services. The demo sends nothing; live mode sends no SMS, calls or push messages. Original illustration.</p>
+  <p class="dawn__fine wrap">Winter Hacks 2026 prototype. Not a safety device, and not a substitute for emergency services. The demo sends nothing. Live mode sends no SMS or calls; push or email alerts go out only if a contact switches them on and the deployment is configured for them. The local test server sends nothing. Original illustration.</p>
 </footer>
 
 <noscript><p class="noscript">The landing page works without JavaScript. The check-in demo and the motion lab need JavaScript.</p></noscript>
@@ -520,6 +805,7 @@
 <script src="knock.js"></script>
 <script src="knock-sim.js"></script>
 <script src="checkin.js"></script>
+<script src="storage.js"></script>
 <script src="live-model.js"></script>
 <script src="demo-store.js"></script>
 <script src="chart.js"></script>
@@ -527,6 +813,21 @@
 <script src="checkin-ui.js"></script>
 <script src="lab.js"></script>
 <script src="live-ui.js"></script>
+<script src="dsp.js"></script>
+<script src="sensor.js"></script>
+<script src="motion-sim.js"></script>
+<script src="lib/evidence.js"></script>
+<script src="lib/weather.js"></script>
+<script src="lib/environment.js"></script>
+<script src="lib/assessment.js"></script>
+<script src="lib/advisory.js"></script>
+<script src="lib/waypoints.js"></script>
+<script src="i18n.js"></script>
+<script src="prefs.js"></script>
+<script src="shift-ui.js"></script>
+<script src="supervisor-ui.js"></script>
+<script src="evidence-ui.js"></script>
+<script src="pwa.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

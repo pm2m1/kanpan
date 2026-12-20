@@ -1,0 +1,13 @@
+# Kanpan local demo transcript (LOCAL evidence: in-memory store, Node timers, local alert sink)
+# Generated 2026-12-20T15:52:39.871Z by node scripts/demo-local.mjs --save
+[15:51:35Z] LOCAL DEMO · real HTTP, real timers, in-memory store, local alert sink (nothing is sent)
+[15:51:35Z] 1. Shift started. Deadline 15:52:35Z, timer scheduled=true
+[15:51:35Z] 2. Weather: 6 °C, wind chill 4.1 °C, source "Kanpan demonstration fixture (not a measurement)"
+[15:51:35Z] 3. Meera alerts: 201, Ravi alerts: 201 (local sink)
+[15:51:35Z] 4–7. Rider taps Check in with no signal: the check-in waits on the phone. Both apps are closed; no requests are made.
+[15:52:39Z] 8. Log: msg=overdue_recorded source=scheduler lagMs=1157
+[15:52:39Z] 9. Local sink received 1 alert(s): contact/primary: “Arjun: no check-in by 21:22”
+[15:52:39Z] 10–11. Reconnected. Two sends of one key → receipts received at 1797781959852 and 1797781959852, late=true, second status=duplicate
+[15:52:39Z] 12. Contact timeline: started → notification_subscribed[active] → notification_subscribed[active] → overdue(scheduler) → notification[accepted] → received → notification[accepted]
+[15:52:39Z] Escalation: resolvedAt set=true; sink now holds 2 message(s) for this shift (incl. the "check-in arrived" follow-up).
+[15:52:39Z] RESULT: all 12 steps behaved as specified (LOCAL evidence only; not AWS).

@@ -38,7 +38,7 @@ test('start: tokens are returned once and stored only as hashes', async () => {
   assert.ok(!JSON.stringify(dump).includes(s.riderToken));
   assert.ok(!JSON.stringify(dump).includes(s.contactToken));
   assert.equal(s.deadline, T0 + 2 * MIN);
-  assert.deepEqual(ctx.scheduled, [{ sessionId: s.sessionId, ver: 1, at: T0 + 2 * MIN }]);
+  assert.deepEqual(ctx.scheduled, [{ kind: 'deadline', sessionId: s.sessionId, ver: 1, at: T0 + 2 * MIN }]);
   const tl = await ctx.svc.timeline(s.sessionId, s.contactToken);
   assert.equal(tl.role, 'contact');
   assert.equal(tl.state, 'ok');
@@ -60,7 +60,7 @@ test('check-in moves the server deadline from server time, and a retry returns t
   assert.equal(b.receipt.receivedAt, T0 + 30000, 'original receipt time');
   const tl = await ctx.svc.timeline(s.sessionId, s.contactToken);
   assert.deepEqual(types(tl), ['started', 'received']);
-  assert.deepEqual(ctx.cancelled, [{ sessionId: s.sessionId, ver: 1 }], 'old deadline schedule cancelled');
+  assert.deepEqual(ctx.cancelled, [{ kind: 'deadline', sessionId: s.sessionId, ver: 1 }], 'old deadline schedule cancelled');
 });
 
 test('concurrent duplicate requests with one key create exactly one receipt', async () => {
@@ -102,8 +102,10 @@ test('a worker that fires early does not record anything and reschedules', async
   const ctx = setup();
   const s = await started(ctx);
   ctx.plus(MIN);
-  assert.equal(await ctx.svc.deadlineFired({ sessionId: s.sessionId, ver: 1 }), 'early');
+  // A minute early is beyond the in-function wait, so a fresh schedule is created.
+  assert.equal(await ctx.svc.deadlineFired({ sessionId: s.sessionId, ver: 1 }), 'early_rescheduled');
   assert.equal(ctx.scheduled.length, 2);
+  assert.deepEqual(types(await ctx.svc.timeline(s.sessionId, s.contactToken)), ['started']);
 });
 
 for (const order of ['worker-then-late-receipt', 'late-receipt-then-worker']) {
@@ -152,10 +154,14 @@ test('read-repair records the overdue event even if the scheduler never fired', 
   ctx.plus(3 * MIN);
   const tl = await ctx.svc.timeline(s.sessionId, s.contactToken);
   assert.equal(tl.repaired, 'recorded');
-  assert.deepEqual(types(tl), ['started', 'overdue']);
+  // The scheduling failure is durable and visible, and the overdue event says
+  // it came from read-repair, never from the scheduler.
+  assert.deepEqual(types(tl), ['started', 'monitoring_degraded', 'overdue']);
+  assert.equal(tl.events.find(e => e.type === 'overdue').source, 'read');
+  assert.equal(tl.monitoring.deadline, 'degraded');
   const again = await ctx.svc.timeline(s.sessionId, s.contactToken);
   assert.equal(again.repaired, null);
-  assert.equal(again.events.length, 2);
+  assert.equal(again.events.length, 3);
 });
 
 test('authorization: wrong or missing tokens look like a missing session; contacts cannot check in or end', async () => {

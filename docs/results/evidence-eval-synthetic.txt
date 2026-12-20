@@ -1,0 +1,28 @@
+# node tools/evidence-eval.mjs --synthetic --heldout=S03   (2026-12-20, after the abstention and walking-periodicity changes; D-26)
+# SYNTHETIC tooling self-test: proves the evaluation pipeline runs. It is not evidence about people or phones.
+# Before this change the same command labelled 80 of 84 handling windows (all three participants) as walking.
+Evidence: SYNTHETIC (tooling self-test, not a measurement of people or phones)
+
+== Development: 8 recordings, 0.133 h
+POSSIBLE_TREMOR episodes: 0 (0 per hour; no condition produces tremor, so every episode is a false detection)
+Abstention: rejected windows 0, unknown windows 0.121, time INSUFFICIENT/UNAVAILABLE 0.792
+Latency to first decision: median 26 s, max 26 s
+Window classes by condition:
+condition                  stationary    walking    vehicle   handling candidate_    unknown
+stationary_phone                   32          0          0          0          0         24
+walking                             0         56          0          0          0          0
+handling                            0          7          0         46          0          3
+parked_vehicle_engine_on            0          0         56          0          0          0
+
+== Held-out S03: 4 recordings, 0.067 h
+POSSIBLE_TREMOR episodes: 0 (0 per hour; no condition produces tremor, so every episode is a false detection)
+Abstention: rejected windows 0, unknown windows 0.107, time INSUFFICIENT/UNAVAILABLE 0.792
+Latency to first decision: median 26 s, max 26 s
+Window classes by condition:
+condition                  stationary    walking    vehicle   handling candidate_    unknown
+stationary_phone                   16          0          0          0          0         12
+walking                             0         28          0          0          0          0
+handling                            0          4          0         24          0          0
+parked_vehicle_engine_on            0          0         28          0          0          0
+
+Per participant: S01 0/h, rejected 0 · S02 0/h, rejected 0 · S03 0/h, rejected 0

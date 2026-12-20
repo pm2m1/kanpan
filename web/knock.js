@@ -1,4 +1,5 @@
-// Glove mode: three firm knocks on the phone = one check-in.
+// Glove mode: three firm knocks on the phone = a check-in REQUEST, which the
+// rider then confirms on a full-screen target (never sent automatically).
 //
 // Why: cold, gloved hands miss touch targets. A knock is a deliberate,
 // voluntary act. It says nothing about the rider's body, only "I did this".
@@ -22,11 +23,12 @@
   'use strict';
 
   const DEFAULTS = Object.freeze({
-    hpHz: 4,
+    hpHz: 4,          // high-pass for the noise floor and stillness checks
+    knockHpHz: 10,    // high-pass for the knock energy itself (v2: separate from hpHz; see docs/SIGNAL.md §8)
     floorWindowMs: 1500,
     warmupMs: 1000,
     k: 30,            // threshold = k × median energy
-    eMin: 6,          // (m/s²)²: ignore anything weaker than ~2.4 m/s² of high-passed motion
+    eMin: 2.5,        // (m/s²)² of ≥10 Hz motion (v2; v1 was 6 on the 4 Hz energy)
     floorMax: 0.8,    // (m/s²)²: above this, too much motion to listen
     grossLoHz: 1,
     grossHiHz: 4,
@@ -54,10 +56,10 @@
   function createKnockDetector(options) {
     const o = { ...DEFAULTS, ...(options || {}) };
     let gross = 0, lastE = 0;
-    let prev, hp, lpA, lpB, startT, rateDt, history, groupFloor, knocks, lastKnockT, lastPatternT, status, above, aboveSince, dirty, lastQuietBreakT, floor, threshold;
+    let prev, hp, hk, lpA, lpB, startT, rateDt, history, groupFloor, knocks, lastKnockT, lastPatternT, status, above, aboveSince, dirty, lastQuietBreakT, floor, threshold;
 
     function reset() {
-      prev = null; hp = [0, 0, 0]; lpA = null; lpB = null; startT = null; rateDt = null;
+      prev = null; hp = [0, 0, 0]; hk = [0, 0, 0]; lpA = null; lpB = null; startT = null; rateDt = null;
       history = []; knocks = []; groupFloor = 0; lastKnockT = -Infinity; lastPatternT = -Infinity;
       status = 'warming-up'; above = false; aboveSince = 0; dirty = false; lastQuietBreakT = -Infinity; floor = 0; threshold = o.eMin;
     }
@@ -78,17 +80,21 @@
       const dt = t - prev.t;
       if (dt > o.maxGapMs) {
         // A gap breaks the filter and any pattern in progress.
-        prev = { t, v }; hp = [0, 0, 0]; lpA = null; lpB = null; history = []; knocks = []; startT = t; above = false;
+        prev = { t, v }; hp = [0, 0, 0]; hk = [0, 0, 0]; lpA = null; lpB = null; history = []; knocks = []; startT = t; above = false;
         setStatus('sensor-unreliable', out, t);
         return out;
       }
       rateDt = rateDt == null ? dt : rateDt + 0.05 * (dt - rateDt);
       const rc = 1 / (2 * Math.PI * o.hpHz);
       const alpha = rc / (rc + dt / 1000);
-      let e = 0;
+      const rck = 1 / (2 * Math.PI * o.knockHpHz);
+      const alphaK = rck / (rck + dt / 1000);
+      let ef = 0, e = 0;
       for (let i = 0; i < 3; i++) {
         hp[i] = alpha * (hp[i] + v[i] - prev.v[i]);
-        e += hp[i] * hp[i];
+        hk[i] = alphaK * (hk[i] + v[i] - prev.v[i]);
+        ef += hp[i] * hp[i];
+        e += hk[i] * hk[i];
       }
       // Gross motion, about 1–4 Hz (walking, swaying): difference of two
       // second-order low-passes (each two one-poles in cascade).
@@ -102,14 +108,14 @@
       }
       prev = { t, v };
       lastE = e;
-      history.push({ t, e, g });
+      history.push({ t, e: ef, ek: e, g });
       while (history.length && history[0].t < t - o.floorWindowMs) history.shift();
 
       if (t - startT < o.warmupMs) { setStatus('warming-up', out, t); return out; }
       if (1000 / rateDt < o.minRateHz) { setStatus('sensor-unreliable', out, t); knocks = []; return out; }
       floor = median(history.map(h => h.e));
       gross = median(history.map(h => h.g));
-      threshold = Math.max(o.eMin, o.k * floor);
+      threshold = Math.max(o.eMin, o.k * median(history.map(h => h.ek)));
       if (floor > o.floorMax || gross > o.grossMax) {
         // Abstain: too much motion to tell a knock from a bump.
         setStatus('too-much-motion', out, t);
@@ -153,8 +159,17 @@
       return out;
     }
 
+    // The page saw a touch or key press: a screen tap is not a knock. Spoils
+    // any group in progress and requires fresh quiet before the next one.
+    function touch(t) {
+      if (!Number.isFinite(t)) return;
+      lastQuietBreakT = Math.max(lastQuietBreakT, t);
+      if (knocks.length) dirty = true;
+    }
+
     return {
       push,
+      touch,
       reset,
       get status() { return status; },
       get floor() { return floor; },

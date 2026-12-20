@@ -1,19 +1,87 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Kanpan deadline service. Keeps a rider's check-in deadline off the phone:
-  HTTP API + Lambda + DynamoDB, with one EventBridge Scheduler one-time
-  schedule per deadline. No SMS, no location, no accounts. Data expires via TTL.
+  Kanpan. Keeps a rider's check-in deadline off the phone: HTTP API + Lambda +
+  DynamoDB, one EventBridge Scheduler one-time schedule per timer (deadline,
+  escalation step, heartbeat check), a recurring sweeper for timers that could
+  not be created, optional contact notifications (Web Push, SNS email) and an
+  optional zone weather poll. No SMS, no continuous location, no accounts.
+  Data expires via TTL.
 
 Parameters:
   AllowedOrigin:
     Type: String
     Default: '*'
-    Description: Origin allowed by CORS, e.g. https://main.xxxx.amplifyapp.com. '*' is acceptable because no cookies are used.
+    Description: Origin allowed by CORS, e.g. https://main.xxxx.amplifyapp.com. Tighten after the first deploy. No cookies are used.
+  AppOrigin:
+    Type: String
+    Default: ''
+    Description: Public URL of the web app (used in notification links). Leave empty until the site is hosted.
   LogRetentionDays:
     Type: Number
     Default: 7
     AllowedValues: [1, 3, 5, 7, 14, 30]
+  SweepRateMinutes:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 15
+    Description: How often the sweeper fires timers whose schedule could not be created.
+  OperatorAlarmTopicArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional ARN of an existing SNS topic that the operator already watches.
+      Every alarm (DLQ, worker errors, notification problems, API throttles)
+      notifies it. Empty means the alarms only show in the CloudWatch console.
+  WeatherProvider:
+    Type: String
+    Default: fixture
+    AllowedValues: [none, fixture, open-meteo]
+    Description: >-
+      Where weather comes from. fixture is a fixed demonstration reading that the
+      app labels "Demonstration weather, not a measurement"; open-meteo is live
+      (its free API is non-commercial only, check the terms); none disables
+      weather (the app says so). Never set open-meteo for commercial use without a licence.
+  EnableWeatherPolling:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Poll Open-Meteo per zone. Its free API is for non-commercial use only (check the terms before enabling).
+  WeatherRateMinutes:
+    Type: Number
+    Default: 15
+    MinValue: 10
+    MaxValue: 60
+  EnableEmailNotifications:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Create an SNS topic for contact email alerts. AWS emails each contact a confirmation link first.
+  VapidPublicKey:
+    Type: String
+    Default: ''
+    Description: Web Push VAPID public key (base64url). Generate with scripts/vapid-keys.mjs. Empty disables Web Push.
+  VapidPrivateKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Web Push VAPID private key (base64url). Stored as an encrypted Lambda environment variable.
+  VapidSubject:
+    Type: String
+    Default: 'mailto:operator@example.invalid'
+    Description: Contact URI for push services (RFC 8292). Use an address you control.
+  BedrockModelId:
+    Type: String
+    Default: ''
+    Description: Optional Bedrock model id for advisory wording (e.g. amazon.nova-lite-v1:0). Empty keeps advisories fully deterministic.
+
+Conditions:
+  AlarmTopicOn: !Not [!Equals [!Ref OperatorAlarmTopicArn, '']]
+  WeatherOn: !Equals [!Ref EnableWeatherPolling, 'true']
+  EmailOn: !Equals [!Ref EnableEmailNotifications, 'true']
+  BedrockOn: !Not [!Equals [!Ref BedrockModelId, '']]
+  SweepEveryMinute: !Equals [!Ref SweepRateMinutes, '1']
 
 Globals:
   Function:
@@ -26,6 +94,20 @@ Globals:
       Variables:
         TABLE_NAME: !Ref Table
         NODE_OPTIONS: --enable-source-maps
+        SCHEDULE_GROUP: !Ref DeadlineGroup
+        # The worker's ARN is built from its fixed name, so neither function
+        # nor the Scheduler role needs a reference to the worker resource.
+        WORKER_FUNCTION_ARN: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-worker'
+        SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+        SCHEDULE_DLQ_ARN: !GetAtt ScheduleDLQ.Arn
+        NOTIFY_TOPIC_ARN: !If [EmailOn, !Ref ContactEmailTopic, '']
+        VAPID_PUBLIC_KEY: !Ref VapidPublicKey
+        VAPID_PRIVATE_KEY: !Ref VapidPrivateKey
+        VAPID_SUBJECT: !Ref VapidSubject
+        WEATHER_PROVIDER: !Ref WeatherProvider
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+        APP_ORIGIN: !Ref AppOrigin
 
 Resources:
   Table:
@@ -45,13 +127,25 @@ Resources:
         Enabled: true
       SSESpecification:
         SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
 
   DeadlineGroup:
     Type: AWS::Scheduler::ScheduleGroup
     Properties:
       Name: !Sub '${AWS::StackName}-deadlines'
 
-  # Scheduler assumes this role to invoke the deadline function, nothing else.
+  # Scheduler delivers here what it could not deliver to the worker after
+  # its retries. An alarm fires on the first message.
+  ScheduleDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  # Scheduler assumes this role to invoke the worker and to use the DLQ.
+  # The worker ARN is constructed from its fixed name, which avoids a
+  # role -> function -> role dependency cycle.
   SchedulerRole:
     Type: AWS::IAM::Role
     Properties:
@@ -64,13 +158,23 @@ Resources:
             Condition:
               StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
       Policies:
-        - PolicyName: invoke-deadline
+        - PolicyName: invoke-worker
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !GetAtt DeadlineFunction.Arn
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-worker'
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ScheduleDLQ.Arn
+
+  ContactEmailTopic:
+    Type: AWS::SNS::Topic
+    Condition: EmailOn
+    Properties:
+      DisplayName: Kanpan
+      KmsMasterKeyId: alias/aws/sns
 
   Api:
     Type: AWS::Serverless::HttpApi
@@ -87,49 +191,135 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
       Handler: src/aws.api
-      Description: Kanpan HTTP API (start, check in, timeline, end)
+      Description: Kanpan HTTP API (sessions, check-ins, notifications, telemetry, teams, weather)
       LoggingConfig:
         LogGroup: !Ref ApiLogs
-      Environment:
-        Variables:
-          SCHEDULE_GROUP: !Ref DeadlineGroup
-          DEADLINE_FUNCTION_ARN: !GetAtt DeadlineFunction.Arn
-          SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
       Policies:
-        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        # Exactly the item operations backend/src/ddb-store.mjs performs
+        # (TransactWriteItems is authorised per contained Put/Update). No
+        # Scan, no Batch*, no table administration.
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:ConditionCheckItem]
+              Resource: !GetAtt Table.Arn
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
               Action: [scheduler:CreateSchedule, scheduler:DeleteSchedule]
-              Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${DeadlineGroup}/*'
+              Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${AWS::StackName}-deadlines/*'
             - Effect: Allow
               Action: iam:PassRole
               Resource: !GetAtt SchedulerRole.Arn
               Condition:
                 StringEquals: { 'iam:PassedToService': scheduler.amazonaws.com }
+        - !If
+          - EmailOn
+          - Version: '2012-10-17'
+            Statement:
+              # GetSubscriptionAttributes reconciles confirmation and checks
+              # each subscription's filter policy before it is counted.
+              - Effect: Allow
+                Action: [sns:Subscribe, sns:Unsubscribe, sns:Publish, sns:GetSubscriptionAttributes]
+                Resource: !Ref ContactEmailTopic
+          - !Ref AWS::NoValue
+        - !If
+          - BedrockOn
+          - Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+          - !Ref AWS::NoValue
       Events:
         Start:    { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /sessions, Method: POST } }
         Timeline: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}', Method: GET } }
         CheckIn:  { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}/checkins', Method: POST } }
         End:      { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/sessions/{id}/end', Method: POST } }
         Health:   { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /health, Method: GET } }
+        V1Get:    { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/v1/{proxy+}', Method: GET } }
+        V1Post:   { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/v1/{proxy+}', Method: POST } }
 
+  # The worker: deadline, escalation and heartbeat timers, the sweeper and
+  # the weather poll. Logical id kept from the first version.
   DeadlineFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: !Sub '${AWS::StackName}-worker'
       Handler: src/aws.deadline
-      Description: Records a missed deadline once, if no check-in arrived in time
+      Description: Records missed deadlines once, runs escalation and heartbeat timers, sweeps failed timers
+      Timeout: 30
       LoggingConfig:
         LogGroup: !Ref DeadlineLogs
       Policies:
-        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        # Exactly the item operations backend/src/ddb-store.mjs performs
+        # (TransactWriteItems is authorised per contained Put/Update). No
+        # Scan, no Batch*, no table administration.
         - Version: '2012-10-17'
           Statement:
-            # Rescheduling when fired early; scoped to this stack's group.
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:ConditionCheckItem]
+              Resource: !GetAtt Table.Arn
+        - Version: '2012-10-17'
+          Statement:
+            # Re-creating timers (early fire, escalation, heartbeat, sweeper); scoped to this stack's group.
             - Effect: Allow
               Action: [scheduler:CreateSchedule, scheduler:DeleteSchedule]
               Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${AWS::StackName}-deadlines/*'
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerRole.Arn
+              Condition:
+                StringEquals: { 'iam:PassedToService': scheduler.amazonaws.com }
+        - !If
+          - EmailOn
+          - Version: '2012-10-17'
+            Statement:
+              # The worker sends alerts, reconciles confirmation before a send
+              # and removes subscriptions when it finishes an ended shift.
+              - Effect: Allow
+                Action: [sns:Publish, sns:Unsubscribe, sns:GetSubscriptionAttributes]
+                Resource: !Ref ContactEmailTopic
+          - !Ref AWS::NoValue
+        - !If
+          - BedrockOn
+          - Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+          - !Ref AWS::NoValue
+
+  SweepSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-sweeper'
+      GroupName: !Ref DeadlineGroup
+      Description: Fires timers whose one-time schedule could not be created
+      ScheduleExpression: !If [SweepEveryMinute, 'rate(1 minute)', !Sub 'rate(${SweepRateMinutes} minutes)']
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt DeadlineFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"kind":"sweep"}'
+        RetryPolicy: { MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 120 }
+
+  WeatherSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: WeatherOn
+    Properties:
+      Name: !Sub '${AWS::StackName}-weather'
+      GroupName: !Ref DeadlineGroup
+      Description: Polls weather once per zone and caches it for every worker in that zone
+      ScheduleExpression: !Sub 'rate(${WeatherRateMinutes} minutes)'
+      FlexibleTimeWindow: { Mode: FLEXIBLE, MaximumWindowInMinutes: 5 }
+      Target:
+        Arn: !GetAtt DeadlineFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"kind":"weather"}'
+        RetryPolicy: { MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 300 }
 
   ApiLogs:
     Type: AWS::Logs::LogGroup
@@ -145,15 +335,76 @@ Resources:
       LogGroupName: !Sub '/kanpan/${AWS::StackName}/deadline'
       RetentionInDays: !Ref LogRetentionDays
 
-  # Fires if the deadline worker itself fails. No action attached by default:
-  # add an SNS topic subscription if you want email.
+  # Alarms have no action by default: subscribe an SNS topic to get email.
   DeadlineErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: Kanpan deadline worker errors
+      AlarmActions: !If [AlarmTopicOn, [!Ref OperatorAlarmTopicArn], !Ref AWS::NoValue]
+      AlarmDescription: Kanpan worker errors (deadline, escalation, heartbeat, sweeper)
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions: [{ Name: FunctionName, Value: !Ref DeadlineFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ScheduleDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions: !If [AlarmTopicOn, [!Ref OperatorAlarmTopicArn], !Ref AWS::NoValue]
+      AlarmDescription: A Scheduler timer could not be delivered to the worker after retries
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt ScheduleDLQ.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # Notification work that was deferred to the outbox, exhausted its retries
+  # or was given up. Text-term filters work with either Lambda log format.
+  NotifyProblemsWorkerFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref DeadlineLogs
+      FilterPattern: '?"notify_deferred" ?"notify_exhausted" ?"outbox_exhausted" ?"sweep_entry_failed"'
+      MetricTransformations:
+        - { MetricNamespace: Kanpan, MetricName: NotificationProblems, MetricValue: '1', DefaultValue: 0 }
+
+  NotifyProblemsApiFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ApiLogs
+      FilterPattern: '?"notify_deferred" ?"notify_exhausted" ?"outbox_exhausted"'
+      MetricTransformations:
+        - { MetricNamespace: Kanpan, MetricName: NotificationProblems, MetricValue: '1', DefaultValue: 0 }
+
+  NotificationProblemsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions: !If [AlarmTopicOn, [!Ref OperatorAlarmTopicArn], !Ref AWS::NoValue]
+      AlarmDescription: Contact notification work was deferred, exhausted its retries or was given up (see the logs and the shift timeline)
+      Namespace: Kanpan
+      MetricName: NotificationProblems
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ApiThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions: !If [AlarmTopicOn, [!Ref OperatorAlarmTopicArn], !Ref AWS::NoValue]
+      AlarmDescription: Lambda throttling (account concurrency is small on new accounts)
+      Namespace: AWS/Lambda
+      MetricName: Throttles
       Statistic: Sum
       Period: 300
       EvaluationPeriods: 1
@@ -169,3 +420,10 @@ Outputs:
     Value: !Ref Table
   ScheduleGroup:
     Value: !Ref DeadlineGroup
+  WorkerFunction:
+    Value: !Ref DeadlineFunction
+  ScheduleDeadLetterQueue:
+    Value: !Ref ScheduleDLQ
+  ContactEmailTopicArn:
+    Condition: EmailOn
+    Value: !Ref ContactEmailTopic

@@ -1,0 +1,101 @@
+# Browser checks (LOCAL evidence: headless Chromium 1243 via playwright-core, local backend, 2026-12-20T10:47Z)
+## offline / restart / two tabs / quota (scratchpad offline.mjs)
+SW controlling after reload?
+ sw controller: true
+offline head: Not received yet | No signal. Your 16:17 check-in is saved on this phone and sends when you’re back online with Kanpan open. Check for a receipt.
+netbar: Offline. Check-ins wait on this phone and send when signal returns while Kanpan is open.
+after offline reload head: Not received yet
+second tab head: Not received yet
+online head: Received 16:17
+server receipts: 1
+quota-full head: Not received, not saved | No signal, and your 16:17 check-in is not saved on this phone. This phone’s browser storage is full, so the check-in is only in this open page. Keep this page open until it’s received.
+errors: []
+
+## viewport sweep 320–1920 px × home, live, watch, supervisor, lab (sweep.mjs)
+no overflow, no console errors
+
+--- Rerun after the security fixes (20 Dec 2026, headless Chromium 1243, local server on 127.0.0.1) ---
+Viewport sweep 320/360/390/430/768/1024/1440/1920 × home/live/watch/supervisor/lab: no overflow, no console errors.
+Rider ↔ contact: env card fixture-labelled (6.0 °C, wind chill 4.1 °C); check-in with "cold" received; contact sees "Said they feel cold"; glove confirm shown; Pocket Guard ignores a stray touch, exits after hold.
+Offline: offline tap → "Not received yet"; reload offline → same; second tab → same; online → "Received"; server receipts: 1. Storage full → "Not received, not saved".
+Evidence lab, "This phone" in headless Chromium (no sensor): "Waiting for this phone's sensor" (new), then after ~3 s "Monitoring unavailable … sensor stalled … nothing is substituted". Page errors: none.
+
+# Refinement pass (LOCAL evidence: headless Chromium 1243, in-process local backend with a script-controlled clock; 2026-12-20T16:01Z)
+# Timers fire through the real service.timerFired path when the script advances the clock. Screenshots are kept outside the repository.
+## flows.mjs
+PASS rider 320px no horizontal overflow overflow=0
+PASS rider 320px check-in button ≥72px tall {"top":737,"h":72,"w":288}
+PASS contact 320px no horizontal overflow overflow=0
+PASS rider 360px no horizontal overflow overflow=0
+PASS rider 360px check-in button ≥72px tall {"top":685,"h":72,"w":328}
+PASS contact 360px no horizontal overflow overflow=0
+PASS rider 390px no horizontal overflow overflow=0
+PASS rider 390px check-in button ≥72px tall {"top":686,"h":72,"w":358}
+PASS contact 390px no horizontal overflow overflow=0
+PASS rider 430px no horizontal overflow overflow=0
+PASS rider 430px check-in button ≥72px tall {"top":621,"h":72,"w":398}
+PASS contact 430px no horizontal overflow overflow=0
+PASS rider 768px no horizontal overflow overflow=0
+PASS rider 768px check-in button ≥72px tall {"top":534,"h":72,"w":736}
+PASS contact 768px no horizontal overflow overflow=0
+PASS rider 1024px no horizontal overflow overflow=0
+PASS rider 1024px check-in button ≥72px tall {"top":621,"h":72,"w":480}
+PASS contact 1024px no horizontal overflow overflow=0
+PASS rider 1440px no horizontal overflow overflow=0
+PASS rider 1440px check-in button ≥72px tall {"top":599,"h":72,"w":527}
+PASS contact 1440px no horizontal overflow overflow=0
+PASS rider 1920px no horizontal overflow overflow=0
+PASS rider 1920px check-in button ≥72px tall {"top":599,"h":72,"w":527}
+PASS contact 1920px no horizontal overflow overflow=0
+PASS rider 1440: check-in button above the fold top=599 pageHeight=1827
+PASS rider 1440: cold card above the fold top=113
+PASS contact subscribe status says On On: local test sink.
+PASS rider sees both contacts ready
+PASS link-copied note clears itself "Link copied. Send it to your contact once." -> ""
+PASS rider clock shows overdue duration, never "now" Check-in overdue by 0:38due at 21:30
+PASS contact shows overdue clock Overdue for 0:39
+PASS contact ack countdown visible Ravi will be alerted in 2:57 (at 21:33) unless someone presses “I’ve seen this”.
+PASS contact reach lists accepted primary alert Meera (you)alerts on (local test)Ravialerts on (local test)For the missed 21:30 deadline21:30 Alert to Meera (you) by local test: handed to the notification service
+PASS secondary contact alerted after ack window ["Kanpan test notification","Arjun: missed check-in not yet acknowledged"]
+PASS contact status is "late" (resolved) Checked in 21:33Arrived 4 min after the 21:30 deadline. Next due 21:35. The missed deadline stays in the history.
+PASS overdue history kept after late receipt
+PASS resolution follow-up sent to both alerted contacts 2 msgs
+PASS rider cold card shows "You said Cold" Demonstration weather · not a measurement Air6.0 °C Wind chill4.1 °C Wind2.5 m/s Humidity85% Old Delhi (Chandni Chowk) · observed 21:18 You said you feel cold. When you can, sto
+PASS revoked link no longer shows the shift Can’t reach KanpanThis link no longer opens a shift. It may be mistyped, the rider may have switched it off, or the shift was deleted. You will get no alerts from it.
+PASS ack recorded and explained Meera (you)alerts on (local test)Ravialerts on (local test)For the missed 21:36 deadline21:36 Alert to Meera (you) by local test: handed to the notification service21:36 Meera (you) presse
+PASS no secondary alert after acknowledgement []
+PASS no-zone weather state is explicit No weather zone chosen, so Kanpan shows no weather. It never uses your location. Pick a zone when you start your next shift to see wind chill and an experimental cold-exposure estim
+PASS nobody-subscribed state is explicit
+PASS contact: no channel → no claim of alerting Meera (you)alerts not switched onThis shift has no second contact.Nobody has alerts switched on, so Kanpan cannot alert anyone automatically. A missed check-in shows here w
+PASS offline tap kept on the phone "queued"
+PASS duplicate taps + reload while offline → exactly one receipt receipts=1
+PASS keyboard reaches Check in early index=3 order=OK<button.chip> | Cold<button.chip> | Very cold<button.chip> | Check in<button.btn-big> | INPUT<input> | Assumptions and uncertainty<summary> | Warm places near your zon
+PASS visible focus on every stop []
+PASS reduced motion: no infinite animations count=0
+PASS 200% zoom (720 CSS px): no horizontal overflow
+PASS rider key text contrast ≥ 4.5:1 [[".clock__label",8.86],["[data-l-in]",8.86],[".facts dt",10.7],["[data-l-act=\"tap\"]",8.85],[".envshift dt",10.7],[".ready p",10.7],[".ctl--mini p",10.7],[".dims__v",8.86],[".thumb_
+PASS service worker caches the current shell version ["kanpan-shell-fe4f158a7aed"] want kanpan-shell-fe4f158a7aed
+PASS service worker controls the page
+PASS service worker update is offered, not forced
+PASS after updating, only the new shell cache remains ["kanpan-shell-testupdate"]
+PASS the check-in waiting across the update was delivered exactly once 1
+PASS no page errors
+57/57 checks passed
+## labcheck.mjs
+PASS walking: summary says abstaining, not a negative Abstaining: not calibrated | Abstaining: not calibrated
+PASS walking: calibration shown as not calibrated
+PASS walking: source labelled synthetic
+PASS detail collapsed by default
+PASS PSD drawn when detail open
+PASS persistence panel filled
+PASS still→7 Hz: calibrated after still windows Noise floor calibrated
+PASS still→7 Hz: eventually possible tremor (experimental) Possible repetitive tremor (experimental)
+PASS handling: observation says handled What the signal shows: Large, irregular movement, like the phone being handled.
+PASS 3 Hz vs magnitude demo buttons present
+PASS no page errors
+all lab checks passed
+## wx.mjs
+PASS provider unavailable → unavailable | The weather service did not answer. Kanpan does not guess the weather. Out on shift0:01You saidNothing yet
+## contrast.mjs (cream contact page, overdue, 1440 px; colours resolved through a canvas)
+[[".cstatus__head",4.87],[".cstatus__detail",13.69],[".cclock__l",5.78],[".cclock__v",5.78],[".fresh",7.52],[".cfacts dt",7.91],[".ack__lead",15.68],[".ack__count",15.68],["[data-w-ack-explain]",7.82],[".ready--paper p",7.91],[".attempts li",15.87],[".warnline",null],[".ctl p",7.52],[".muted",7.52],[".cnote",7.52]]
+all ≥ 4.5:1

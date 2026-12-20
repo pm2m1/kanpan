@@ -1,0 +1,21 @@
+{
+  "name": "Kanpan · कंपन — cold-morning check-ins",
+  "short_name": "Kanpan",
+  "description": "Check-ins for riders and outdoor workers on cold mornings, with deadlines kept by a server and alerts for a trusted contact.",
+  "lang": "en-IN",
+  "start_url": "./#/live",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121633",
+  "theme_color": "#121633",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Live shift", "url": "./#/live" },
+    { "name": "Evidence lab", "url": "./#/lab" }
+  ]
+}

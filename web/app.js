@@ -8,8 +8,9 @@
     home: { title: 'Kanpan · कंपन: a cold-morning check-in prototype', theme: '#121633' },
     rider: { title: 'Rider check-in · Kanpan demo', theme: '#121633' },
     contact: { title: 'Meera’s view · Kanpan demo', theme: '#f7f0e4' },
-    lab: { title: 'Motion lab · Kanpan', theme: '#121633' },
+    lab: { title: 'Evidence lab · Kanpan', theme: '#121633' },
     live: { title: 'Live shift · Kanpan', theme: '#121633' },
+    supervisor: { title: 'Team view · Kanpan', theme: '#f7f0e4' },
     watch: { title: 'Shared check-ins · Kanpan', theme: '#f7f0e4' }
   };
   const APP = ['rider', 'contact', 'live', 'watch'];
@@ -32,7 +33,8 @@
 
   function go() {
     const { route, anchor } = parse();
-    if (current === 'lab' && route !== 'lab') window.kanpanLab.leave();
+    if (current === 'lab' && route !== 'lab') { window.kanpanLab.leave(); window.kanpanEvidenceUI.leave(); }
+    if (current === 'supervisor' && route !== 'supervisor') window.kanpanSupervisorUI.leave();
     if (current === 'live' && route !== 'live') window.kanpanLiveUI.leaveLive();
     if (current === 'watch') window.kanpanLiveUI.leaveWatch();
     document.body.dataset.route = route;
@@ -52,7 +54,8 @@
     });
     document.title = ROUTES[route].title;
     $('meta[name="theme-color"]').setAttribute('content', ROUTES[route].theme);
-    if (route === 'lab') window.kanpanLab.enter();
+    if (route === 'lab') { window.kanpanLab.enter(); window.kanpanEvidenceUI.enter(); }
+    if (route === 'supervisor') window.kanpanSupervisorUI.enter();
     if (route === 'live') window.kanpanLiveUI.enterLive();
     if (route === 'watch') window.kanpanLiveUI.enterWatch(location.hash);
 
@@ -80,6 +83,7 @@
   window.kanpanSite.init();
   window.kanpanCheckinUI.init();
   window.kanpanLiveUI.init();
+  window.kanpanPrefs.mount();
   window.addEventListener('hashchange', go);
   go();
 })();

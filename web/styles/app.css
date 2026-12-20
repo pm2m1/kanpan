@@ -157,9 +157,87 @@ body[data-route="watch"] .flag--live { background: color-mix(in srgb, var(--ok) 
 .flag--live .flag__dot { background: var(--ok-n); }
 body[data-route="watch"] .flag--live .flag__dot { background: var(--ok); }
 .dpanel[data-off] { display: none !important; }
+/* Live screens use the width of a laptop: two complementary columns from
+   960 px, one column (thumb-first order) below. The setup form stays a
+   comfortable reading width. */
 @media (min-width: 960px) {
-  body[data-route="live"] .app__body, body[data-route="watch"] .app__body { grid-template-columns: minmax(0, 520px); }
+  body[data-route="live"] .app__body, body[data-route="watch"] .app__body { grid-template-columns: minmax(0, 1fr); max-width: 1240px; }
+  .rider--live > .rider__intro { width: 100%; max-width: 600px; margin-inline: auto; }
 }
+
+/* ---------- rider: two-column live screen ---------- */
+.rgrid { display: grid; gap: var(--s5); align-items: start; }
+.rgrid__main, .rgrid__side { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+@media (min-width: 960px) {
+  .rgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
+  .rider--live .rider__session { padding-top: var(--s5); }
+}
+@media (min-width: 1280px) { .rgrid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s7); } }
+/* On a tall enough desktop window the check-in column stays in view while the
+   context column scrolls. Shorter windows scroll both together. */
+@media (min-width: 960px) and (min-height: 820px) {
+  .rgrid__main { position: sticky; top: calc(64px + var(--s4)); }
+}
+.rider--live .rgrid .thumb { margin-top: 0; padding-top: 0; }
+
+.clock { display: grid; gap: var(--s1); padding-bottom: var(--s4); border-bottom: 1px solid rgba(142, 156, 240, .25); }
+.clock__label { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; font-weight: 650; color: var(--cream-2); }
+.clock__row { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; }
+.clock__big { font: 500 clamp(3rem, 2.3rem + 3.6vw, 4.75rem)/1 var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--cream); }
+.clock__at { color: var(--cream-2); font-weight: 600; }
+.clock__at .num { color: var(--cream); font-size: 1.3rem; }
+.clock[data-kind="soon"] .clock__big { color: var(--wait-n); }
+.clock[data-kind="overdue"] .clock__big, .clock[data-kind="overdue"] .clock__label { color: var(--alert-n); }
+.clock[data-kind="overdue"] { border-bottom-color: color-mix(in srgb, var(--alert-n) 55%, transparent); }
+.clock[data-kind="ended"] .clock__big { color: var(--cream-2); }
+.facts--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 400px) { .facts--three { grid-template-columns: 1fr 1fr; } }
+
+/* winter card */
+.card--env { border-color: color-mix(in srgb, var(--chai) 40%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--chai) 7%, transparent), transparent 70%); }
+.envfacts--big dd { font-size: clamp(1.35rem, 1.1rem + 1vw, 1.75rem); }
+.envsrc { font-size: var(--t-xs); }
+.envstate { font-weight: 650; }
+.card--env[data-env-state="none"] .envstate, .card--env[data-env-state="loading"] .envstate { color: var(--cream-2); font-weight: 500; }
+.card--env[data-env-state="offline"] .envstate, .card--env[data-env-state="error"] .envstate, .card--env[data-env-state="unavailable"] .envstate, .card--env[data-env-state="not_configured"] .envstate { color: var(--wait-n); }
+.envshift { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s4); padding: var(--s2) 0; border-top: 1px dashed rgba(142, 156, 240, .3); }
+.envshift div { display: grid; gap: 2px; }
+.envshift dt { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; color: var(--cream-2); }
+.envshift dd { font-weight: 650; }
+.envshift dd.num { font: 500 1.35rem/1.1 var(--font-num); }
+.warmcall { padding: var(--s2) var(--s3); border-left: 3px solid var(--chai); background: color-mix(in srgb, var(--chai) 12%, transparent); border-radius: 0 var(--r1) var(--r1) 0; font-weight: 600; }
+.warmcall .btn-text { color: var(--chai); }
+.tag--live { background: color-mix(in srgb, var(--ok-n) 18%, transparent); color: inherit; }
+.tag--live::before { background: var(--ok-n); }
+.expbar { position: relative; height: 12px; border-radius: var(--r-pill); background: rgba(247, 240, 228, .1); overflow: visible; }
+.expbar__fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--cobalt-soft), var(--chai)); }
+.expbar__mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--cream); }
+.assume summary { min-height: var(--tap); display: flex; align-items: center; font-weight: 650; cursor: pointer; }
+.assume ul { display: grid; gap: var(--s2); padding-left: 1.1rem; color: var(--cream-2); font-size: var(--t-sm); }
+
+/* contacts and alert readiness */
+.ready { list-style: none; display: grid; gap: var(--s2); }
+.ready li { display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem; padding: var(--s2) var(--s3); border-radius: var(--r1); background: rgba(247, 240, 228, .05); }
+.ready__dot { width: 12px; height: 12px; border-radius: 50%; margin-top: .4rem; background: var(--c, var(--cream-2)); }
+.ready li[data-ready="on"] { --c: var(--ok-n); }
+.ready li[data-ready="pending"] { --c: var(--wait-n); }
+.ready li[data-ready="off"] { --c: var(--alert-n); }
+.ready p { grid-column: 2; font-size: var(--t-sm); color: var(--cream-2); }
+.ready li[data-ready="off"] p { color: var(--cream); }
+.alertline { padding: var(--s2) var(--s3); border-radius: var(--r1); border: 1.5px solid var(--alert-n); font-size: var(--t-sm); font-weight: 600; }
+.alertline[data-closed="true"] { border-color: var(--ok-n); border-style: dashed; font-weight: 500; }
+
+/* recent history on night */
+.ctl--mini { gap: var(--s2); }
+.ctl--mini::before { display: none; }
+.ctl--mini li { grid-template-columns: 3.3rem 1fr; gap: var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid rgba(142, 156, 240, .14); }
+.ctl--mini li:last-child { border-bottom: 0; }
+.ctl--mini time { font-size: var(--t-sm); color: var(--cream-2); line-height: 1.4; }
+.ctl--mini strong { font-size: var(--t-sm); }
+.ctl--mini p { color: var(--cream-2); font-size: var(--t-xs); }
+.ctl--mini li[data-type="received"] { --c: var(--ok-n); }
+.ctl--mini li[data-type="overdue"] { --c: var(--alert-n); }
+.ctl--mini li:last-child strong::after { content: none; }
 
 .steps { display: grid; gap: var(--s3); padding-left: 1.2rem; color: var(--cream-2); }
 .steps code, .rider code { font-family: var(--font-num); font-size: .9em; color: var(--cream); background: rgba(247, 240, 228, .08); padding: .1em .35em; border-radius: 4px; overflow-wrap: anywhere; }
@@ -215,3 +293,38 @@ body[data-route="watch"] .flag--live .flag__dot { background: var(--ok); }
 .rider--live > .rider__session > .thumb__row { padding-bottom: var(--s4); }
 .ctl--newest li:last-child strong::after { content: none; }
 .ctl--newest li:first-child strong::after { content: "Latest"; margin-left: .5rem; font: 650 .7rem/1 var(--font-num); text-transform: uppercase; letter-spacing: .06em; padding: .2rem .4rem; border-radius: 4px; background: var(--paper-2); color: var(--ink-2); vertical-align: .15em; }
+
+/* ---------- contact: cream two-column view ---------- */
+.cgrid { display: grid; gap: var(--s5); align-items: start; }
+.cgrid__main, .cgrid__side { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+@media (min-width: 960px) {
+  .cgrid { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--s6); }
+}
+@media (min-width: 960px) and (min-height: 820px) { .cgrid__main { position: sticky; top: calc(64px + var(--s4)); } }
+.cclock { display: flex; align-items: baseline; gap: .6rem; margin-top: calc(-1 * var(--s2)); color: var(--alert); }
+.cclock__l { font: 650 var(--t-xs)/1.3 var(--font-num); text-transform: uppercase; letter-spacing: .06em; }
+.cclock__v { font: 600 clamp(2rem, 1.6rem + 2vw, 2.8rem)/1 var(--font-num); font-variant-numeric: tabular-nums; }
+/* A late receipt resolves the deadline: shown as its own state, not as "all
+   clear", and with the missed deadline still visible in the history. */
+.cstatus[data-kind="late"] { --c: var(--ok); border-style: double; border-width: 5px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ok) 6%, var(--paper)) 0 14px, color-mix(in srgb, var(--ok) 10%, var(--paper)) 14px 28px); }
+.ack { display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r2); border: 2px solid var(--alert); background: color-mix(in srgb, var(--alert) 5%, var(--paper)); }
+.ack__lead { font-weight: 700; }
+.ack__count { font: 600 var(--t-md)/1.4 var(--font-body, inherit); padding-left: var(--s3); border-left: 3px solid var(--alert); }
+.ready--paper li { background: #fbf6ee; border: 1px solid var(--paper-3); }
+.ready--paper p { color: var(--ink-2); }
+.ready--paper li[data-ready="on"] { --c: var(--ok); }
+.ready--paper li[data-ready="pending"] { --c: var(--wait, #9a5b00); }
+.ready--paper li[data-ready="off"] { --c: var(--alert); }
+.ready--paper li[data-ready="off"] p { color: var(--ink); }
+.reach__h { font-size: var(--t-sm); font-weight: 700; margin-top: var(--s3); }
+.attempts { list-style: none; display: grid; gap: var(--s2); font-size: var(--t-sm); }
+.attempts li { padding: var(--s2) var(--s3); border-left: 3px solid var(--c, var(--paper-3)); background: #fbf6ee; border-radius: 0 var(--r1) var(--r1) 0; }
+.attempts time { font-weight: 650; margin-right: .3rem; }
+.attempts li[data-status="accepted"] { --c: var(--ok); }
+.attempts li[data-status="retrying"], .attempts li[data-status="sending"] { --c: var(--wait, #9a5b00); }
+.attempts li[data-status="failed"], .attempts li[data-status="gone"] { --c: var(--alert); }
+.attempts li[data-status="not_sent"] { --c: var(--ink-2); color: var(--ink-2); }
+.attempts li[data-status="ack"] { --c: var(--cobalt); }
+.contact .warnline { color: var(--alert); font-weight: 600; font-size: var(--t-sm); }
+.ctl li[data-type="notification"][data-outcome="not_sent"], .ctl li[data-type="notification"][data-outcome="no_subscription"] { opacity: .85; }
+.ctl li[data-type="notification"][data-outcome="failed"], .ctl li[data-type="notification"][data-outcome="exhausted"], .ctl li[data-type="notification"][data-outcome="gave_up"] { --c: var(--alert); }

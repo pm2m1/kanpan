@@ -1,0 +1,297 @@
+openapi: 3.0.3
+info:
+  title: Kanpan API
+  version: 2.0.0
+  description: |
+    Kanpan's deadline ledger, notifications, telemetry, environment and team APIs.
+    Every path is also served without the `/v1` prefix; the original five
+    routes (`POST /sessions`, `GET /sessions/{id}`, `POST /sessions/{id}/checkins`,
+    `POST /sessions/{id}/end`, `GET /health`) keep their exact behaviour.
+
+    Authentication: capability tokens in `Authorization: Bearer <token>`.
+    A session has a rider token, a contact token and optionally a second
+    contact token; a team has a supervisor token. Tokens are stored only as
+    SHA-256 hashes. Unknown ids and wrong tokens both return 404.
+
+    Errors: `{ "error": "<code>", "message": "<human text>" }`.
+    Times are milliseconds since the Unix epoch (UTC). The server clock decides.
+servers:
+  - url: /v1
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties: { error: { type: string }, message: { type: string } }
+    Receipt:
+      type: object
+      properties:
+        key: { type: string }
+        receivedAt: { type: integer }
+        tappedAt: { type: integer, nullable: true }
+        phoneClock: { type: string, enum: [ok, ahead, behind, missing] }
+        late: { type: boolean }
+        dueAt: { type: integer }
+        feel: { type: string, enum: [ok, cold, very_cold] }
+    Event:
+      type: object
+      description: Public projection of a timeline event (whitelisted fields only).
+      properties:
+        type:
+          type: string
+          enum: [started, received, overdue, ended, monitoring_degraded, monitoring_restored, link_revoked, notification, notification_subscribed, notification_unsubscribed, notification_viewed, contact_ack, heartbeat_missing, heartbeat_resumed, motion_pattern]
+        at: { type: integer }
+        dueAt: { type: integer, nullable: true }
+        source: { type: string, description: 'overdue: scheduler | sweeper | read | checkin | end. Only "scheduler" is evidence that EventBridge Scheduler fired.' }
+        outcome: { type: string, description: 'notification: accepted | failed | gone | no_subscription | not_sent' }
+        step: { type: string, enum: [primary, secondary, resolution, test] }
+        role: { type: string }
+        channel: { type: string, enum: [webpush, email, local] }
+    FeatureFrame:
+      type: object
+      description: Versioned motion summary. Never raw samples.
+      required: [schema]
+      properties:
+        schema: { type: string, enum: [kanpan.frame.v2] }
+        t: { type: integer }
+        source: { type: string, enum: [phone, replay, synthetic] }
+        fs_hz: { type: number }
+        window_s: { type: number }
+        imu:
+          type: object
+          nullable: true
+          properties:
+            band_posture: { type: number }
+            band_gait: { type: number }
+            band_tremor: { type: number }
+            band_vehicle: { type: number, nullable: true }
+            band_total: { type: number }
+            ratio_tremor_total: { type: number, nullable: true }
+            ratio_tremor_gait: { type: number, nullable: true }
+            peak_hz: { type: number }
+            peak_q: { type: number }
+            prominence_db: { type: number }
+            entropy: { type: number }
+            rms: { type: number }
+        timing:
+          type: object
+          properties: { rate_hz: { type: number }, dt_median_ms: { type: number }, dt_p95_ms: { type: number }, jitter_ms: { type: number }, gaps: { type: integer } }
+        quality:
+          type: object
+          properties: { ok: { type: boolean }, reasons: { type: array, items: { type: string } }, artifacts: { type: array, items: { type: string } } }
+        motion: { type: string, enum: [UNAVAILABLE, INSUFFICIENT, NO_PATTERN, POSSIBLE_TREMOR], nullable: true }
+security:
+  - bearer: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Liveness
+      responses: { '200': { description: '{ ok: true }' } }
+  /sessions:
+    post:
+      security: []
+      summary: Start a shift
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [intervalMin]
+              properties:
+                intervalMin: { type: integer, minimum: 1, maximum: 120 }
+                riderLabel: { type: string, maxLength: 24 }
+                contactLabel: { type: string, maxLength: 24 }
+                contact2Label: { type: string, maxLength: 24, description: Optional secondary contact (creates a second link) }
+                zone: { type: string, description: 'Weather zone id from /zones' }
+                clothing: { type: string, enum: [light, regular, heavy] }
+                clo: { type: number, minimum: 0.3, maximum: 4.5, description: Edited clothing insulation }
+                activity: { type: string, enum: [resting, riding, walking, heavy] }
+                lang: { type: string, enum: [en, hi] }
+                tz: { type: string, description: IANA time zone for message times }
+                shareMotion: { type: boolean, description: Consent to upload motion feature frames }
+                team: { type: object, properties: { id: { type: string }, code: { type: string } } }
+                shareWithTeam: { type: boolean, description: Required with team }
+      responses:
+        '201': { description: 'sessionId, riderToken, contactToken, contact2Token?, deadline, scheduled, monitoring, serverNow' }
+        '400': { description: Invalid input, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /sessions/{id}:
+    get:
+      summary: Timeline (any role). Performs read-repair (source=read) if a deadline passed unrecorded.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: 'role, state, serverNow, monitoring, session, events[], notifications {subscriptions, readiness, channels, latest (escalation of the most recent missed deadline, with attempts), ackWindowMin, mine}, telemetry, summary (rider, after end). No email addresses or push endpoints. See docs/API.md.' }
+        '404': { description: Unknown session or wrong/revoked token }
+        '410': { description: Expired }
+  /sessions/{id}/history:
+    get:
+      summary: Alias of GET /sessions/{id}
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: Timeline } }
+  /sessions/{id}/checkins:
+    post:
+      summary: Rider check-in (idempotent by key)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+                tappedAt: { type: integer }
+                feel: { type: string, enum: [ok, cold, very_cold] }
+      responses:
+        '201': { description: 'status=recorded, receipt, deadline, scheduled, monitoring' }
+        '200': { description: 'status=duplicate: the receipt already stored, with the CURRENT tracking state' }
+        '409': { description: Shift ended }
+  /sessions/{id}/end:
+    post:
+      summary: End the shift (rider)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: endedAt } }
+  /sessions/{id}/revoke:
+    post:
+      summary: Revoke a contact link (rider)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { role: { type: string, enum: [contact, contact2] } } } } } }
+      responses: { '200': { description: revoked } }
+  /sessions/{id}/frames:
+    post:
+      summary: Upload a batch of motion feature frames (rider, needs shareMotion)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { frames: { type: array, maxItems: 15, items: { $ref: '#/components/schemas/FeatureFrame' } } } }
+      responses:
+        '202': { description: accepted/rejected counts }
+        '403': { description: not_consented }
+        '429': { description: Batches closer than 4 s }
+  /sessions/{id}/heartbeat:
+    post:
+      summary: Page-alive heartbeat (rider). Never a check-in; never moves the deadline.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { sensor: { type: string }, visible: { type: boolean }, wakeLock: { type: boolean }, battery: { type: number } } } } } }
+      responses: { '200': { description: 'recorded, isCheckIn=false' } }
+  /sessions/{id}/state:
+    get:
+      summary: Heartbeat and motion snapshot
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: heartbeat, motion (experimental) } }
+  /sessions/{id}/advisory:
+    get:
+      summary: Advisory text (deterministic; optionally model-rephrased under checks)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [checkinRequest, overdue, environment, motion] } }
+        - { name: lang, in: query, schema: { type: string, enum: [en, hi] } }
+      responses: { '200': { description: 'title, body, source (deterministic | model_rephrased)' } }
+  /sessions/{id}/acknowledge:
+    post:
+      summary: Contact acknowledges the latest missed check-in (once)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: 'ver, ackAt, ackRole, duplicate?' }, '409': { description: nothing_to_acknowledge } }
+  /sessions/{id}/notifications:
+    get:
+      summary: Subscriptions and latest escalation status
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: subscriptions, notifications } }
+  /sessions/{id}/notifications/subscribe:
+    post:
+      summary: Contact opts in to alerts (explicit consent)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, consent]
+              properties:
+                channel: { type: string, enum: [webpush, email, local] }
+                consent: { type: boolean, enum: [true] }
+                subscription: { type: object, description: 'PushSubscription JSON (webpush)' }
+                email: { type: string, description: 'SNS sends a confirmation email first' }
+                lang: { type: string, enum: [en, hi] }
+                test: { type: boolean }
+      responses: { '201': { description: 'subId, status (active | pending_confirmation)' } }
+  /sessions/{id}/notifications/unsubscribe:
+    post:
+      summary: Remove a subscription (the contact's own, or any for the rider)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: revoked } }
+  /sessions/{id}/notifications/acknowledge:
+    post:
+      summary: Alias of /sessions/{id}/acknowledge
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ack } }
+  /sessions/{id}/notifications/viewed:
+    post:
+      summary: Contact opened Kanpan from a notification (recorded once per role and deadline)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: recorded } }
+  /notifications/config:
+    get:
+      security: []
+      summary: Which channels this deployment offers, and the VAPID public key
+      responses: { '200': { description: 'webPush, email, local, ackWindowMin' } }
+  /zones:
+    get:
+      security: []
+      summary: Demonstration city zones
+      responses: { '200': { description: zones, attribution } }
+  /weather:
+    get:
+      security: []
+      summary: Zone weather (shared reading), wind chill where defined
+      parameters: [{ name: zone, in: query, required: true, schema: { type: string } }]
+      responses: { '200': { description: 'status (current | stale | stale_refresh_failed | unavailable), reading, windChillC' } }
+  /exposure:
+    get:
+      security: []
+      summary: Experimental IREQ/DLE estimate for a zone, clothing and activity
+      parameters:
+        - { name: zone, in: query, required: true, schema: { type: string } }
+        - { name: clothing, in: query, schema: { type: string } }
+        - { name: clo, in: query, schema: { type: number } }
+        - { name: activity, in: query, schema: { type: string } }
+        - { name: met, in: query, schema: { type: number } }
+        - { name: air, in: query, schema: { type: number }, description: 'Relative air speed, m/s (user-entered)' }
+        - { name: elapsedMin, in: query, schema: { type: number } }
+      responses: { '200': { description: estimate (experimental, never a safe time) } }
+  /waypoints:
+    get:
+      security: []
+      summary: Verified warm waypoints for a zone (DUSIB night shelters)
+      parameters: [{ name: zone, in: query, required: true, schema: { type: string } }]
+      responses: { '200': { description: items, source, limits, stale } }
+  /teams:
+    post:
+      security: []
+      summary: Create a team (returns supervisor token and join code once)
+      responses: { '201': { description: 'teamId, supervisorToken, joinCode, retentionDays' } }
+  /teams/{teamId}:
+    get:
+      summary: Supervisor dashboard (supervisor token)
+      parameters: [{ name: teamId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: counts, workers }, '404': { description: Unknown team or wrong token } }
+  /teams/{teamId}/analytics:
+    get:
+      summary: Aggregated weekly analytics (small cells suppressed); format=csv adds csv
+      parameters:
+        - { name: teamId, in: path, required: true, schema: { type: string } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv] } }
+      responses: { '200': { description: rows } }
+  /supervisor:
+    get:
+      summary: Alias of GET /teams/{teamId} with ?team=
+      parameters: [{ name: team, in: query, required: true, schema: { type: string } }]
+      responses: { '200': { description: dashboard } }
+  /analytics:
+    get:
+      summary: Alias of GET /teams/{teamId}/analytics with ?team=
+      parameters: [{ name: team, in: query, required: true, schema: { type: string } }]
+      responses: { '200': { description: rows } }
